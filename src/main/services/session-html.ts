@@ -1,4 +1,4 @@
-import { Marked } from 'marked'
+import { escapeHtml, renderSafeMarkdown } from '../utils/safe-markdown'
 import type { Message } from '../database/types'
 import type { Session } from '../database/types'
 
@@ -16,49 +16,8 @@ import type { Session } from '../database/types'
 /** 工具结果/长文本的展示上限：分享用，不需要完整日志。 */
 const MAX_BLOCK_CHARS = 8000
 
-function escapeHtml(input: string): string {
-  return input
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;')
-}
-
-/** 只放行 http/https/mailto，其余（javascript: 等）降级为纯文本。 */
-function safeUrl(href: string): string | null {
-  const trimmed = href.trim()
-  if (/^(https?:|mailto:)/i.test(trimmed)) return trimmed
-  return null
-}
-
-const md = new Marked({ gfm: true, breaks: true })
-
-md.use({
-  renderer: {
-    // 原始 HTML 一律转义（marked 默认透传，分享出去会跑脚本）
-    html(token) {
-      return escapeHtml(token.text ?? '')
-    },
-    link(token) {
-      const text = this.parser.parseInline(token.tokens)
-      const href = safeUrl(token.href ?? '')
-      if (!href) return text
-      return `<a href="${escapeHtml(href)}" target="_blank" rel="noreferrer noopener">${text}</a>`
-    },
-    image(token) {
-      const src = token.href ?? ''
-      // data URL 内嵌图可以保留；file: 引用拿不到二进制，显示占位
-      if (/^data:image\//i.test(src)) {
-        return `<img src="${escapeHtml(src)}" alt="${escapeHtml(token.text ?? '图片')}" />`
-      }
-      return `<span class="ph">[图片：${escapeHtml(token.text || '未包含在导出文件中')}]</span>`
-    }
-  }
-})
-
 function renderMarkdown(text: string): string {
-  return md.parse(text) as string
+  return renderSafeMarkdown(text)
 }
 
 function truncate(text: string): string {

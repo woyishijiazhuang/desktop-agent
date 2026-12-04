@@ -1,11 +1,23 @@
 import { app, shell } from 'electron'
 import { IpcService } from 'electron-ipc-service'
-import { dirname, join } from 'node:path'
-import { mkdir } from 'node:fs/promises'
+import { basename, dirname, isAbsolute, join } from 'node:path'
+import { mkdir, open, stat } from 'node:fs/promises'
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { normalizeAccelerator } from '@shared/accelerator'
+import {
+  MAX_PREVIEW_TEXT_CHARS,
+  PREVIEW_LIMITS,
+  extOf,
+  formatPreviewSize,
+  previewKindOf,
+  previewSizeLimit,
+  toPreviewUrl,
+  type PreviewInfo
+} from '@shared/preview'
 import { getLogFilePath, clearLogFile, createLogger } from '../utils/log'
 import { fileUrlToPath } from '../utils/file-url'
+import { renderSafeMarkdown } from '../utils/safe-markdown'
+import { readAndExtractDocument } from '../utils/doc-parser'
 import { db } from '../database'
 import { rendererClient } from '../infra/render-client'
 import {
@@ -51,13 +63,109 @@ export class AppService extends IpcService {
    * 防止伪造协议（javascript: 等）或相对路径被利用。
    */
   async openLocalPath(fileUrl: string): Promise<void> {
-    const path = fileUrlToPath(fileUrl)
-    if (!path || !path.startsWith('/')) {
-      throw new Error(`无效的本地文件链接: ${fileUrl}`)
-    }
+    const path = AppService.localPathOf(fileUrl)
     log.info('打开本地文件', { fileUrl, path })
     const err = await shell.openPath(path)
     if (err) throw new Error(`无法打开文件: ${err}`)
+  }
+
+  /** 在系统文件管理器中定位文件（预览面板「在文件夹中显示」）。 */
+  showItemInFolder(target: string): void {
+    const path = AppService.localPathOf(target)
+    shell.showItemInFolder(path)
+  }
+
+  /**
+   * 预览本地文件（渲染层预览面板的数据入口）。
+   *
+   * 只做「看一眼」：图片 / HTML 交给预览协议 URL，Markdown 走主进程消毒后返回 HTML，
+   * 纯文本直出（超限截断），PDF 与 Office 用 mdize 提取文本（完整排版仍需系统程序）。
+   * 体量上限按类型区分，避免一个巨型日志把渲染进程拖死。
+   */
+  async previewFile(target: string): Promise<PreviewInfo> {
+    const path = AppService.localPathOf(target)
+    const info = await stat(path).catch(() => null)
+    if (!info) throw new Error(`文件不存在或无法访问：${path}`)
+    if (info.isDirectory()) throw new Error('目录不支持预览，请打开所在文件夹查看')
+    if (!info.isFile()) throw new Error('仅支持预览普通文件')
+
+    const kind = previewKindOf(path)
+    const base: PreviewInfo = {
+      kind,
+      path,
+      name: basename(path),
+      ext: extOf(path),
+      size: info.size
+    }
+
+    if (kind === 'image' || kind === 'html') {
+      const limit = previewSizeLimit(kind)
+      if (info.size > limit) {
+        log.info('预览文件超过类型上限', { path, size: info.size, limit })
+        return {
+          ...base,
+          note: `文件 ${formatPreviewSize(info.size)}，超过应用内预览上限 ${formatPreviewSize(limit)}，请用系统程序打开。`
+        }
+      }
+      return { ...base, url: toPreviewUrl(path) }
+    }
+
+    if (kind === 'markdown' || kind === 'text') {
+      const { text, truncated } = await readTextHead(path, info.size, PREVIEW_LIMITS.textBytes)
+      if (text === null) {
+        return { ...base, note: '该文件不是文本（含二进制内容），无法在应用内预览。' }
+      }
+      return {
+        ...base,
+        ...(kind === 'markdown' ? { html: renderSafeMarkdown(text) } : { text }),
+        truncated,
+        ...(truncated ? { note: `内容较长，仅预览前 ${PREVIEW_LIMITS.textBytes / 1024}KB。` } : {})
+      }
+    }
+
+    if (kind === 'pdf' || kind === 'office') {
+      const limit = PREVIEW_LIMITS.documentBytes
+      if (info.size > limit) {
+        return {
+          ...base,
+          note: `文件 ${formatPreviewSize(info.size)}，超过解析上限 ${formatPreviewSize(limit)}，请用系统程序打开。`
+        }
+      }
+      try {
+        const extracted = await readAndExtractDocument(path)
+        const text = extracted.slice(0, MAX_PREVIEW_TEXT_CHARS)
+        return {
+          ...base,
+          extractedText: text,
+          truncated: extracted.length > text.length,
+          note:
+            text.trim().length === 0
+              ? '未能从该文件提取到文本，可能是纯图片/图表内容，请用系统程序打开查看。'
+              : '这里是提取出的文本，完整排版（字体、表格样式、配色）请用系统程序打开。'
+        }
+      } catch (err) {
+        log.warn('文档解析失败（预览降级）', {
+          path,
+          error: err instanceof Error ? err.message : String(err)
+        })
+        return {
+          ...base,
+          note: `解析失败：${err instanceof Error ? err.message : String(err)}。请用系统程序打开。`
+        }
+      }
+    }
+
+    return { ...base, note: '该类文件暂不支持在应用内预览，请用系统程序打开。' }
+  }
+
+  /**
+   * 把渲染层传来的「file:// URL 或绝对路径」解析为本地绝对路径。
+   * 只接受绝对路径：相对路径会随主进程 cwd 漂移，是路径穿越的常见入口。
+   */
+  private static localPathOf(target: string): string {
+    const raw = target.startsWith('file://') ? fileUrlToPath(target) : target
+    if (!raw || !isAbsolute(raw)) throw new Error(`无效的本地文件路径: ${target}`)
+    return raw
   }
 
   // ==================== 开机自启 ====================
@@ -205,5 +313,29 @@ export class AppService extends IpcService {
     log.info('打开数据目录', { dir })
     const err = await shell.openPath(dir)
     if (err) throw new Error(`无法打开目录: ${err}`)
+  }
+}
+
+/**
+ * 读取文件头部若干字节并判定是否为文本。
+ * - 含 NUL 字节视为二进制（返回 text=null），不把乱码塞给渲染层；
+ * - 超限只读上限字节，并由 truncated 告知调用方（避免整文件读入内存）。
+ */
+async function readTextHead(
+  path: string,
+  size: number,
+  limit: number
+): Promise<{ text: string | null; truncated: boolean }> {
+  const length = Math.min(size, limit)
+  if (length <= 0) return { text: '', truncated: false }
+  const fh = await open(path, 'r')
+  try {
+    const buf = Buffer.alloc(length)
+    const { bytesRead } = await fh.read(buf, 0, length, 0)
+    const slice = buf.subarray(0, bytesRead)
+    if (slice.includes(0)) return { text: null, truncated: false }
+    return { text: slice.toString('utf-8'), truncated: size > length }
+  } finally {
+    await fh.close()
   }
 }

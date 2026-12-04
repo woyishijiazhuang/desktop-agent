@@ -7,6 +7,7 @@ import ChatInput from '@renderer/components/chat/ChatInput.vue'
 import SessionSidebar from '@renderer/components/sidebar/SessionSidebar.vue'
 import InteractionBar from '@renderer/components/flow/InteractionBar.vue'
 import PlanProgressBar from '@renderer/components/flow/PlanProgressBar.vue'
+import FilePreviewPanel from '@renderer/components/preview/FilePreviewPanel.vue'
 import { useSessionStore } from '@renderer/store/useSessionStore'
 import { useChatStore, type ComposerAttachment } from '@renderer/store/useChatStore'
 import { useSettingsStore } from '@renderer/store/useSettingsStore'
@@ -216,6 +217,9 @@ function goToSettings(): void {
       <!-- 首屏加载占位 -->
       <div v-else class="chat-view__loading">加载中…</div>
     </div>
+
+    <!-- 右侧文件预览抽屉（点击消息里的 file:// 链接打开） -->
+    <FilePreviewPanel />
   </div>
 </template>
 

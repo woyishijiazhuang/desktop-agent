@@ -28,6 +28,7 @@ import UserImageBlock from './UserImageBlock.vue'
 import UserFileBlock from './UserFileBlock.vue'
 import UserSkillBlock from './UserSkillBlock.vue'
 import { useChatStore } from '@renderer/store/useChatStore'
+import { usePreviewStore } from '@renderer/store/usePreviewStore'
 import { useFileHistoryStore } from '@renderer/store/useFileHistoryStore'
 import type { RevertTarget } from '@renderer/store/useFileHistoryStore'
 import type { FileChangeItem } from '@main/infra/file-history'
@@ -63,6 +64,7 @@ const props = withDefaults(
 )
 const emit = defineEmits<{ regenerate: [] }>()
 const chatStore = useChatStore()
+const previewStore = usePreviewStore()
 const fileHistoryStore = useFileHistoryStore()
 const themeStore = useThemeStore()
 const { copy } = useCopy()
@@ -250,8 +252,8 @@ function toggleExpand(): void {
 /**
  * 内容区点击捕获（capture 阶段先于链接默认导航）：
  * 1. `a[href^="file://"]`（agent 回复的 `[文字](file:///...)` markdown 链接）：
- *    浏览器禁止 http/file 源页面直接导航到 file:// 资源（点击无反应），
- *    拦截后解码路径交主进程用系统默认程序打开。
+ *    浏览器禁止 http/file 源页面直接导航到 file:// 资源（点击无反应）。
+ *    默认打开右侧预览面板（看产物是最高频操作）；按住 ⌘/Ctrl 点击才交给系统程序打开。
  * 2. 可展开块点击（summary / 代码块折叠按钮）：解除粘底锁定，避免展开高度
  *    变化被当作流式增长强制滚底而闪烁。仅命中这两类才暂停，不影响链接、
  *    复制等不改变高度的点击。
@@ -262,7 +264,9 @@ function onContentToggle(e: MouseEvent): void {
   const localLink = target.closest<HTMLAnchorElement>('a[href^="file://"]')
   if (localLink) {
     e.preventDefault()
-    void openLocalPath(localLink.href)
+    // ⌘/Ctrl 点击 = 用系统程序打开（编辑、打印等原始需求）；普通点击 = 应用内预览
+    if (e.metaKey || e.ctrlKey) void openLocalPath(localLink.href)
+    else previewStore.toggle(localLink.href)
     return
   }
   if (target.closest('summary, [aria-pressed]')) pauseStick?.()

@@ -17,7 +17,9 @@ import { createAppMenu } from './infra/app-menu-service'
 import { applyGlobalShortcut, disposeGlobalShortcut } from './infra/global-shortcut'
 import { startScheduler, stopScheduler } from './infra/scheduler'
 import { initAutoUpdateService } from './services/update-service'
-import { registerVoiceAssetScheme, installVoiceAssetProtocol } from './infra/asset-protocol'
+import { registerCustomSchemes } from './infra/schemes'
+import { installVoiceAssetProtocol } from './infra/asset-protocol'
+import { installFilePreviewProtocol } from './infra/file-protocol'
 import icon from '../../resources/icon.png?asset'
 // 副作用：初始化主进程文件日志（electron-log，捕获 console 写入 userData/logs/main.log）
 import { createLogger } from './utils/log'
@@ -46,8 +48,8 @@ crashReporter.start({
   compress: true
 })
 
-// 语音 VAD 资源协议（appasset://）：须在 app ready 前注册 scheme
-registerVoiceAssetScheme()
+// 自定义协议特权（appasset:// 语音资源 / appfile:// 本地文件预览）：须在 app ready 前一次性注册
+registerCustomSchemes()
 
 app.whenReady().then(async () => {
   log.info('应用启动', {
@@ -74,6 +76,7 @@ app.whenReady().then(async () => {
 
   // 安装语音 VAD 资源协议处理器（appasset:// 供渲染进程 fetch onnx / ort wasm）
   installVoiceAssetProtocol()
+  installFilePreviewProtocol()
 
   // 启动补种随包内置技能到 userData/skills（失败仅告警，见 skills-store）。补种只影响
   // 「技能管理页可见/Agent 技能发现」，均在用户操作后才发生：这里只发起不 await，

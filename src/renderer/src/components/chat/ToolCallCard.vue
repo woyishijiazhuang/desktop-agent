@@ -16,6 +16,7 @@ import type { ToolCall, ToolResultMessage } from '@earendil-works/pi-ai'
 import type { ToolStatus } from '@renderer/store/useChatStore'
 import { useChatStore } from '@renderer/store/useChatStore'
 import { useFileHistoryStore } from '@renderer/store/useFileHistoryStore'
+import { usePreviewStore } from '@renderer/store/usePreviewStore'
 import { useThemeStore } from '@renderer/store/useThemeStore'
 import { useBackgroundStore } from '@renderer/store/useBackgroundStore'
 import { useCopy } from '@renderer/composables/useCopy'
@@ -110,6 +111,11 @@ const undoItem = computed(() => {
   }
   return fileHistoryStore.getItem(chatStore.currentSessionId, props.toolCall.id) ?? null
 })
+
+const previewStore = usePreviewStore()
+
+/** 可预览的产物路径：write_file / edit_file 的文件变更记录里带着真实路径。 */
+const previewPath = computed<string | null>(() => undoItem.value?.path ?? null)
 
 /** 撤销后 / 不可撤销的状态标签文案（原因经原生 title 提示）。 */
 const undoStateText = computed(() => {
@@ -305,6 +311,17 @@ function onCopyResult(): void {
         >
           {{ undoStateText }}
         </span>
+        <!-- 产物文件：直接开右侧预览（写文件后最常见的动作就是看一眼） -->
+        <NButton
+          v-if="previewPath"
+          size="tiny"
+          quaternary
+          type="primary"
+          class="tool-card__preview"
+          @click.stop="previewStore.show(previewPath)"
+        >
+          预览
+        </NButton>
         <NTag :type="statusType" size="tiny" round>{{ statusLabel }}</NTag>
         <NIcon v-if="canExpand" class="tool-card__chevron" :size="14" title="展开/收起详情">
           <ChevronUpOutline v-if="expanded" />

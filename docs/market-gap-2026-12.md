@@ -122,8 +122,8 @@ ChatGPT Scheduled Tasks（Free/Go 3 个、Plus 5 个、Pro 15 个活跃任务）
    结论：**不写 `write_docx / write_xlsx / write_pptx`**。技能广场里生成 Office 文档 / 图表 / 网页的技能已经很成熟，装下来即可用，原生再实现一遍等于把技能生态重写一遍，还要跟着格式演进长期维护。
    原生真正该补的是让技能**跑得起来、看得见**：
    - **运行时可用性**（✅ 2026-12-05 落地）：探测本机 Node / Python（含版本、可执行路径、失败原因），PATH 合并用户 shell 环境，macOS 未装 Command Line Tools 时不触发系统弹窗；技能侧从 frontmatter、包内脚本、文档命令示例三路推断依赖；缺依赖时**三层提示**——设置页运行环境卡片 + 已安装技能标签、`install_skill` 回执、`bash` 命令 not found 与 `read_skill` 结果里追加「运行环境缺失」结局（含安装命令，明确告知模型不要改写命令重试）
-   - **产物预览**（待做）：右侧预览面板（HTML / 图片 / PDF 先做，docx·xlsx 可先给"用系统程序打开"），复用现有 ECharts 块与文件卡片
-   - **交付路径**（待做）：产物自动落到工作区 `output/` 并在消息里给可点击文件卡片（`file://` 已支持）
+   - **产物预览**（✅ 2026-12-05 落地）：右侧预览抽屉，点击消息里 `file://` 链接或工具卡片「预览」打开 —— 图片走 `appfile://` 协议直出、HTML 进 sandbox iframe（脚本可跑但 opaque origin，读不到应用与其它本地文件）、Markdown 由主进程消毒后渲染、文本直出并截断、PDF/Office 用 mdize 提文本；不支持的类型给「用系统程序打开」。⌘/Ctrl 点击仍是系统程序打开
+   - **交付路径**（待做）：产物自动落到工作区 `output/` 并在消息里给可点击文件卡片（`file://` 与预览已通，缺的是「生成后自动挂卡片」的约定）
 5. **内置 MCP 动手能力的产品化加固**（替代原「从零自研浏览器 / Computer Use」）
    浏览器与桌面 GUI 已由内置预设（Playwright、computer-use）覆盖，**不再自研运行时**；现状是「有但不好用」，按收益排序改配置与交互：
    - **登录态**：Playwright 预设当前是 `--headless --isolated`，profile 不落盘，等于每次任务都要重新登录 → 去掉 `--isolated`，把 `--user-data-dir` 指向 userData 下的固定目录（同一 profile 不能被两个窗口并发占用，冲突时给提示）

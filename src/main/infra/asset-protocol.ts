@@ -34,21 +34,10 @@ const MIME_BY_EXT: Record<string, string> = {
  * 必须回 ACAO 头放行跨源读取（配合 registerSchemesAsPrivileged 的 corsEnabled）。 */
 const CORS_HEADERS = { 'Access-Control-Allow-Origin': '*' }
 
-/** 必须在 app ready 之前调用（protocol.registerSchemesAsPrivileged 前置要求）。 */
-export function registerVoiceAssetScheme(): void {
-  protocol.registerSchemesAsPrivileged([
-    {
-      scheme: SCHEME,
-      privileges: {
-        standard: true,
-        secure: true,
-        supportFetchAPI: true,
-        corsEnabled: true,
-        stream: true
-      }
-    }
-  ])
-}
+/**
+ * 特权注册在 infra/schemes.ts 统一完成（appasset 的 standard/secure/corsEnabled
+ * 见那里的 CUSTOM_SCHEMES）；本模块只负责 handler。
+ */
 
 /** app ready 之后安装协议处理器。 */
 export function installVoiceAssetProtocol(): void {
