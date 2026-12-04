@@ -63,6 +63,22 @@ const darkSurface = computed<GlobalThemeOverrides['common']>(() => {
   }
 })
 
+/**
+ * 滚动条：6px overlay、无轨道底色，静止低对比、悬停加深。
+ * 与 base.css 的原生规则取同一组透明度，保证代码块内外的滚动条观感一致。
+ */
+const scrollbarOverrides = computed<GlobalThemeOverrides['Scrollbar']>(() => {
+  const dark = useThemeStore().isDark
+  return {
+    width: '6px',
+    height: '6px',
+    borderRadius: '999px',
+    color: dark ? 'rgba(244, 244, 245, 0.16)' : 'rgba(24, 24, 27, 0.18)',
+    colorHover: dark ? 'rgba(244, 244, 245, 0.32)' : 'rgba(24, 24, 27, 0.36)',
+    railColor: 'transparent'
+  }
+})
+
 /** 生成供根组件绑定的主题（darkTheme 开关 + overrides），随主题 store 响应式更新。 */
 export function useNaiveTheme(): {
   theme: ComputedRef<GlobalTheme | null>
@@ -70,7 +86,8 @@ export function useNaiveTheme(): {
 } {
   const themeStore = useThemeStore()
   const themeOverrides = computed<GlobalThemeOverrides>(() => ({
-    common: themeStore.isDark ? darkSurface.value : brand.value
+    common: themeStore.isDark ? darkSurface.value : brand.value,
+    Scrollbar: scrollbarOverrides.value
   }))
   const theme = computed(() => (themeStore.isDark ? darkTheme : null))
   return { theme, themeOverrides }

@@ -1,9 +1,18 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { NButton, NIcon, NSpin, NTag, NTooltip } from 'naive-ui'
-import { CloseOutline, FolderOpenOutline, OpenOutline, RefreshOutline } from '@vicons/ionicons5'
+import {
+  CloseOutline,
+  ContractOutline,
+  ExpandOutline,
+  FolderOpenOutline,
+  OpenOutline,
+  RefreshOutline
+} from '@vicons/ionicons5'
 import { usePreviewStore } from '@renderer/store/usePreviewStore'
 import { useArtifactStore } from '@renderer/store/useArtifactStore'
+import PanelSplitter from '@renderer/components/layout/PanelSplitter.vue'
+import { useResizablePanel } from '@renderer/composables/useResizablePanel'
 import { mainClient } from '@renderer/utils/main-client'
 import { PREVIEW_KIND_LABELS, formatPreviewSize } from '@shared/preview'
 
@@ -23,13 +32,49 @@ const info = computed(() => store.info)
 const textContent = computed(() => info.value?.text ?? info.value?.extractedText ?? null)
 const isDoc = computed(() => info.value?.kind === 'pdf' || info.value?.kind === 'office')
 
-/**
- * 图片显示模式：默认「适应窗口」（完整看到内容），可切「原始大小」。
+/** 图片显示模式：默认「适应窗口」（完整看到内容），可切「原始大小」。
  * 图标类小图（16×16 的 SVG 徽标）在适应窗口下会被放大到铺满面板反而糊，
  * 看原始尺寸才是它们正确的样子。
  */
 const imageActualSize = ref(false)
 const isImage = computed(() => info.value?.kind === 'image')
+
+/**
+ * 面板宽度：可拖 320px–窗口 55%（上限 760），双击复位到 560。
+ * 把手在面板左边缘，往左拖变宽（invert）。
+ */
+const {
+  width: panelWidth,
+  widthPx: panelWidthPx,
+  resizing: panelResizing,
+  onPointerDown: onPanelDragStart,
+  onKeydown: onPanelKeydown,
+  reset: resetPanelWidth,
+  maxWidth: panelMaxWidth,
+  setWidth: setPanelWidth
+} = useResizablePanel({
+  storageKey: 'ui.previewWidth',
+  defaultWidth: 560,
+  min: 320,
+  max: () => Math.min(760, Math.max(320, window.innerWidth * 0.55)),
+  invert: true
+})
+
+/** 最大化 = 拉到当前窗口允许的最大宽度；再点还原到默认。 */
+const panelExpanded = ref(false)
+function togglePanelExpanded(): void {
+  if (panelExpanded.value) {
+    resetPanelWidth()
+    panelExpanded.value = false
+  } else {
+    setPanelWidth(panelMaxWidth())
+    panelExpanded.value = true
+  }
+}
+// 拖窄后「最大化」状态自动失效，按钮图标不撒谎
+watch(panelWidth, (w) => {
+  if (panelExpanded.value && w < panelMaxWidth() - 8) panelExpanded.value = false
+})
 /** 「原始大小」时的显式像素尺寸：SVG 只有 viewBox 时浏览器会按可用宽度铺满，需要主进程给的固有尺寸。 */
 const imageActualStyle = computed(() => {
   if (!imageActualSize.value) return undefined
@@ -76,7 +121,20 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
 
 <template>
   <Transition name="preview-slide">
-    <aside v-if="store.visible" class="preview">
+    <aside v-if="store.visible" class="preview" :style="{ '--preview-width': panelWidthPx }">
+      <!-- 左边缘拖拽把手：覆盖在边框上，不占内容布局 -->
+      <PanelSplitter
+        class="preview__splitter"
+        :class="{ 'preview__splitter--active': panelResizing }"
+        :value="panelWidth"
+        :min="320"
+        :max="panelMaxWidth()"
+        label="调整预览面板宽度"
+        :active="panelResizing"
+        @pointerdown="onPanelDragStart"
+        @dblclick="resetPanelWidth"
+        @keydown="onPanelKeydown"
+      />
       <header class="preview__head">
         <div class="preview__title">
           <span class="preview__name" :title="info?.path">{{ info?.name ?? '预览' }}</span>
@@ -122,6 +180,18 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
             ></template>
             用系统程序打开
           </NButton>
+          <NTooltip>
+            <template #trigger>
+              <NButton quaternary size="small" @click="togglePanelExpanded">
+                <template #icon>
+                  <NIcon>
+                    <component :is="panelExpanded ? ContractOutline : ExpandOutline" />
+                  </NIcon>
+                </template>
+              </NButton>
+            </template>
+            {{ panelExpanded ? '还原宽度' : '最大化' }}
+          </NTooltip>
           <NButton quaternary size="small" @click="store.close()">
             <template #icon
               ><NIcon><CloseOutline /></NIcon
@@ -177,16 +247,43 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
 
 <style scoped>
 .preview {
+  position: relative;
   display: flex;
   flex-direction: column;
-  flex: 0 0 46%;
-  min-width: 360px;
-  max-width: 760px;
+  flex: 0 0 auto;
+  width: var(--preview-width, 560px);
+  min-width: 0;
   height: 100%;
   min-height: 0;
   border-left: 1px solid var(--border);
   background: var(--bg);
   overflow: hidden;
+}
+/* 拖拽把手覆盖在左边框上：6px 命中区，不占内容布局 */
+.preview__splitter {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 6px;
+  flex: none;
+  z-index: 7;
+}
+
+/* 窄窗口：预览改为覆盖式抽屉，不再挤压聊天区 */
+@media (max-width: 960px) {
+  .preview {
+    position: absolute;
+    right: 0;
+    top: 0;
+    bottom: 0;
+    width: min(92vw, 560px);
+    z-index: 8;
+    box-shadow: var(--shadow-md);
+  }
+  .preview__splitter {
+    display: none;
+  }
 }
 
 .preview__head {

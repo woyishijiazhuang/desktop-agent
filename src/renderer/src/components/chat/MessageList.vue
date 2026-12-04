@@ -157,6 +157,8 @@ const scrollRef = ref<HTMLElement | null>(null)
 const contentEl = ref<HTMLElement | null>(null)
 /** 距底 <= 70px（「回到底部」按钮显隐）。 */
 const isNearBottom = ref(true)
+/** 上滚期间新增的对话消息数（「回到最新 · N」的 N；工具结果不计）。 */
+const unseenCount = ref(0)
 /** 是否跟随内容增长滚底。 */
 let stick = false
 /** 生成结束延迟解除跟随的 rAF id。 */
@@ -179,9 +181,10 @@ interface SettleAnchor {
 const SETTLE_MS = 2500
 let settleAnchor: SettleAnchor | null = null
 
-/** 近底部判定（与分页/恢复逻辑同一阈值）。 */
+/** 近底部判定（与分页/恢复逻辑同一阈值）；回到近底部即清空「新消息」计数。 */
 function updateNearBottom(el: HTMLElement): void {
   isNearBottom.value = el.scrollHeight - el.scrollTop - el.clientHeight <= NEAR_BOTTOM_PX
+  if (isNearBottom.value) unseenCount.value = 0
 }
 
 /** 滚动位置变化后同步粘底跟随状态（近底则跟随，上滚则解除）。 */
@@ -208,6 +211,7 @@ function scrollToBottom(): void {
   if (!el) return
   el.scrollTop = el.scrollHeight
   isNearBottom.value = true
+  unseenCount.value = 0
   stick = true
 }
 
@@ -289,6 +293,7 @@ watch(
 function onScrollToBottom(): void {
   const el = scrollRef.value
   if (!el) return
+  unseenCount.value = 0
   if (props.isBusy) {
     scrollToBottom()
   } else {
@@ -323,10 +328,26 @@ watch(
     if (newLen <= (oldLen ?? 0)) return
     const last = props.messages[newLen - 1] as { role?: string } | undefined
     const sameSession = lastTail?.sessionId === props.sessionId
+    const tailChanged = !sameSession || lastTail?.message !== last
+    // 上滚浏览历史时，同会话尾部新增对话消息才计数（prepend 更早消息不算新消息）
+    if (sameSession && tailChanged && !isNearBottom.value) {
+      const added = props.messages
+        .slice(oldLen ?? 0)
+        .filter((m) => m.role === 'user' || m.role === 'assistant').length
+      if (added > 0) unseenCount.value += added
+    }
     lastTail = { sessionId: props.sessionId, message: last as AgentMessage | null }
     if (sameSession && last?.role === 'user') scrollToBottom()
   },
   { flush: 'post' }
+)
+
+// 切换会话：新会话的滚动位置由下方锚点恢复逻辑接管，计数清零
+watch(
+  () => props.sessionId,
+  () => {
+    unseenCount.value = 0
+  }
 )
 
 /**
@@ -592,16 +613,18 @@ watch(
         </NScrollbar>
       </div>
 
-      <!-- 回到底部：用户上滚离开底部时浮现 -->
+      <!-- 回到最新：用户上滚离开底部时浮现；上滚期间有新回复则带计数 -->
       <Transition name="to-bottom">
         <button
           v-if="!isNearBottom && messages.length > 0"
           class="message-list__to-bottom"
+          :class="{ 'is-counted': unseenCount > 0 }"
           type="button"
-          title="回到底部"
+          :title="unseenCount > 0 ? `${unseenCount} 条新消息，点击回到最新` : '回到最新'"
           @click="onScrollToBottom"
         >
-          <NIcon :size="18"><ChevronDownOutline /></NIcon>
+          <NIcon :size="16"><ChevronDownOutline /></NIcon>
+          <span>{{ unseenCount > 0 ? `回到最新 · ${unseenCount}` : '回到最新' }}</span>
         </button>
       </Transition>
     </template>
@@ -623,6 +646,19 @@ watch(
   min-width: 0;
   display: flex;
   flex-direction: column;
+  position: relative;
+}
+/* 底部渐隐：内容不会硬切在输入框上方（与 ChatGPT 的尾部淡出一致），不拦截点击 */
+.message-list__scroll-wrap::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 18px;
+  background: linear-gradient(to top, var(--bg) 30%, transparent);
+  pointer-events: none;
+  z-index: 2;
 }
 /* NScrollbar 根元素：撑满外层，滚动由内部 .n-scrollbar-container 承担 */
 .message-list__scroll {
@@ -664,23 +700,34 @@ watch(
   left: 50%;
   bottom: 12px;
   transform: translateX(-50%);
+  z-index: 3;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 32px;
-  height: 32px;
+  gap: 5px;
+  height: 30px;
+  padding: 0 12px 0 8px;
   border: 1px solid var(--border);
-  border-radius: 50%;
+  border-radius: 15px;
   background: var(--bg);
   color: var(--text-2);
+  font-size: 12px;
+  white-space: nowrap;
   box-shadow: var(--shadow-md);
   cursor: pointer;
   transition:
     background 0.15s ease,
-    color 0.15s ease;
+    color 0.15s ease,
+    border-color 0.15s ease;
+}
+/* 有新回复时用主色描边，和纯「回到底部」区分开 */
+.message-list__to-bottom.is-counted {
+  border-color: color-mix(in srgb, var(--primary) 45%, var(--border));
+  color: var(--primary-pressed);
 }
 .message-list__to-bottom:hover {
   background: var(--primary);
+  border-color: var(--primary);
   color: #fff;
 }
 

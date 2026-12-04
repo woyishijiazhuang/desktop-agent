@@ -20,6 +20,7 @@ import {
   SunnyOutline,
   MoonOutline,
   ChevronDownOutline,
+  ChevronBackOutline,
   ChevronForwardOutline,
   FolderOpenOutline,
   CopyOutline,
@@ -44,8 +45,10 @@ import type { Session, MessageSearchHit, SessionExportFormat } from '@main/servi
  * - 「新建对话」进入临时空对话（不写库），首条消息发送时才落库
  * - 会话项 hover 显示 ⋯ 菜单：重命名（弹窗）/ 删除（确认）
  * - 按日期分组（今天/昨天/7天内/30天内/更早）+ 顶部搜索框
- * - 底部入口：主题切换 / 压缩历史 / 设置（独立窗口；关于在设置页末 tab）
+ * - 底部入口：收起侧栏 / 主题切换 / 压缩历史 / 设置（独立窗口；关于在设置页末 tab）
  */
+const emit = defineEmits<{ collapse: [] }>()
+
 const sessionStore = useSessionStore()
 const chatStore = useChatStore()
 const fileHistoryStore = useFileHistoryStore()
@@ -601,8 +604,20 @@ function isSessionWaiting(id: string): boolean {
     <!-- 后台命令面板：全局展示运行中的后台命令（与当前会话无关） -->
     <BackgroundSessionsPanel />
 
-    <!-- 底部：主题 / 压缩历史 / 设置 -->
+    <!-- 底部：收起侧栏 / 主题 / 压缩历史 / 设置 -->
     <div class="sidebar__footer">
+      <NButton
+        quaternary
+        circle
+        size="small"
+        class="sidebar__foot-btn"
+        title="收起侧栏（Cmd/Ctrl+B）"
+        @click="emit('collapse')"
+      >
+        <template #icon>
+          <NIcon><ChevronBackOutline /></NIcon>
+        </template>
+      </NButton>
       <NButton
         quaternary
         circle
@@ -657,7 +672,7 @@ function isSessionWaiting(id: string): boolean {
 
 <style scoped>
 .sidebar {
-  width: 260px;
+  width: 100%;
   flex-shrink: 0;
   background: var(--bg-soft);
   border-right: 1px solid var(--border);

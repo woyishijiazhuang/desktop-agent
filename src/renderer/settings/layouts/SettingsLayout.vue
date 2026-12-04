@@ -198,4 +198,31 @@ function onSettingsTabEvent(e: Event): void {
   margin: 0 auto;
   padding: 24px 40px 40px;
 }
+
+/* 窄窗口：导航折成 56px 图标栏，给内容让宽度（标题与文字标签隐藏，hover 仍有 title） */
+@media (max-width: 900px) {
+  .settings-nav {
+    width: 56px;
+  }
+  .settings-nav__head {
+    justify-content: center;
+    padding: 16px 8px 10px;
+  }
+  .settings-nav__title {
+    display: none;
+  }
+  .settings-nav__list {
+    padding: 8px 6px;
+  }
+  .settings-nav__item {
+    justify-content: center;
+    padding: 9px 0;
+  }
+  .settings-nav__item > span {
+    display: none;
+  }
+  .settings-content__inner {
+    padding: 20px 24px 32px;
+  }
+}
 </style>

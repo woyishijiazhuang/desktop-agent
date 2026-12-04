@@ -1,10 +1,18 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useMessage, NButton, NAlert, NIcon } from 'naive-ui'
-import { RefreshOutline, PencilOutline, Sparkles, SettingsOutline } from '@vicons/ionicons5'
+import {
+  RefreshOutline,
+  PencilOutline,
+  Sparkles,
+  SettingsOutline,
+  ChevronForwardOutline
+} from '@vicons/ionicons5'
 import MessageList from '@renderer/components/chat/MessageList.vue'
 import ChatInput from '@renderer/components/chat/ChatInput.vue'
 import SessionSidebar from '@renderer/components/sidebar/SessionSidebar.vue'
+import PanelSplitter from '@renderer/components/layout/PanelSplitter.vue'
+import { useCollapsiblePanel, useResizablePanel } from '@renderer/composables/useResizablePanel'
 import InteractionBar from '@renderer/components/flow/InteractionBar.vue'
 import PlanProgressBar from '@renderer/components/flow/PlanProgressBar.vue'
 import FilePreviewPanel from '@renderer/components/preview/FilePreviewPanel.vue'
@@ -22,6 +30,27 @@ const message = useMessage()
 
 /** 首屏数据是否就绪（避免无模型引导在加载完成前闪烁）。 */
 const initialized = ref(false)
+
+/**
+ * 左侧会话栏：可拖 200–400，折叠到 0。
+ * 窗口变窄时上限跟着收（至少给聊天区留 460px），避免小窗口下侧栏把主区挤没。
+ */
+const {
+  width: sidebarWidth,
+  widthPx: sidebarWidthPx,
+  resizing: sidebarResizing,
+  onPointerDown: onSidebarDragStart,
+  onKeydown: onSidebarKeydown,
+  reset: resetSidebarWidth,
+  maxWidth: sidebarMaxWidth
+} = useResizablePanel({
+  storageKey: 'ui.sidebarWidth',
+  defaultWidth: 260,
+  min: 200,
+  max: () => Math.min(400, Math.max(200, window.innerWidth - 460))
+})
+const { collapsed: sidebarCollapsed, toggle: toggleSidebar } =
+  useCollapsiblePanel('ui.sidebarCollapsed')
 
 /** 是否可回收：末条消息是 user 时才允许「编辑」回填（工具调用中途失败时不可回收）。 */
 const canRecall = computed(() => {
@@ -97,6 +126,12 @@ function onGlobalKeydown(e: KeyboardEvent): void {
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'n') {
     e.preventDefault()
     void sessionStore.startNewChat()
+    return
+  }
+  // Cmd/Ctrl+B：收起 / 展开左侧会话栏（与 VS Code 一致）
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'b') {
+    e.preventDefault()
+    toggleSidebar()
   }
 }
 
@@ -140,9 +175,36 @@ function goToSettings(): void {
 </script>
 
 <template>
-  <div class="chat-view">
-    <!-- 左侧会话侧栏 -->
-    <SessionSidebar />
+  <div class="chat-view" :class="{ 'chat-view--resizing': sidebarResizing }">
+    <!-- 左侧会话侧栏：外层负责宽度动画，内层固定宽度避免折叠时内容被挤扁 -->
+    <div class="chat-view__sidebar" :style="{ width: sidebarCollapsed ? '0px' : sidebarWidthPx }">
+      <div class="chat-view__sidebar-inner" :style="{ width: sidebarWidthPx }">
+        <SessionSidebar @collapse="toggleSidebar" />
+      </div>
+    </div>
+
+    <PanelSplitter
+      v-if="!sidebarCollapsed"
+      :value="sidebarWidth"
+      :min="200"
+      :max="sidebarMaxWidth()"
+      label="调整会话侧栏宽度"
+      :active="sidebarResizing"
+      @pointerdown="onSidebarDragStart"
+      @dblclick="resetSidebarWidth"
+      @keydown="onSidebarKeydown"
+    />
+
+    <!-- 折叠态：左边缘浮出展开把手 -->
+    <button
+      v-if="sidebarCollapsed"
+      class="chat-view__expand"
+      type="button"
+      title="展开侧栏（Cmd/Ctrl+B）"
+      @click="toggleSidebar"
+    >
+      <NIcon :size="14"><ChevronForwardOutline /></NIcon>
+    </button>
 
     <!-- 右侧聊天主区 -->
     <div class="chat-view__main">
@@ -225,10 +287,51 @@ function goToSettings(): void {
 
 <style scoped>
 .chat-view {
+  position: relative;
   display: flex;
   flex: 1;
   height: 100%;
   min-width: 0;
+}
+/* 左侧栏容器：宽度过渡只在折叠/展开时生效，拖拽时关闭（由 --resizing 覆盖） */
+.chat-view__sidebar {
+  flex: 0 0 auto;
+  height: 100%;
+  overflow: hidden;
+  transition: width 0.18s ease;
+}
+.chat-view--resizing .chat-view__sidebar {
+  transition: none;
+}
+.chat-view__sidebar-inner {
+  height: 100%;
+}
+/* 折叠后的展开把手：贴左边缘的小舌片，不遮挡内容可点区域 */
+.chat-view__expand {
+  position: absolute;
+  left: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 52px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-left: none;
+  border-radius: 0 8px 8px 0;
+  background: var(--bg-soft);
+  color: var(--text-3);
+  cursor: pointer;
+  transition:
+    background 0.12s ease,
+    color 0.12s ease;
+}
+.chat-view__expand:hover {
+  background: var(--primary-soft);
+  color: var(--primary-pressed);
 }
 .chat-view__main {
   flex: 1;
@@ -241,6 +344,9 @@ function goToSettings(): void {
   margin: 0 auto;
   padding: 0 24px 16px;
   width: 100%;
+  /* 预览面板拖宽后聊天区会变窄：让输入框按「自身可用宽度」响应，而不是按窗口宽度 */
+  container-type: inline-size;
+  container-name: chat-main;
 }
 .chat-view__setup {
   flex: 1;

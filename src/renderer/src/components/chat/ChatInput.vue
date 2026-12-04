@@ -776,10 +776,35 @@ function onKeydown(e: KeyboardEvent): void {
   gap: 10px;
   min-width: 0;
   flex: 1;
+  overflow: hidden;
 }
 .composer__model {
+  /* 可伸缩：空间不足时先压模型名，思考控制保持可读；空间充足时恢复 220 */
+  flex: 0 1 220px;
   width: 220px;
-  max-width: 45%;
+  min-width: 96px;
+  max-width: 220px;
+}
+/* 预览面板拖宽后聊天区变窄（容器查询按聊天主区宽度，不看窗口）：
+   收紧间距、隐藏「思考」文字标签、下拉收窄，避免底部工具条溢出到面板下 */
+@container chat-main (max-width: 520px) {
+  .composer__left {
+    gap: 4px;
+  }
+  .composer__thinking-label {
+    display: none;
+  }
+  .composer__thinking-level {
+    width: 64px;
+  }
+  .composer__model {
+    /* 优先保证模型名可读：下拉至少留 120px，其余控件已压到最小 */
+    min-width: 120px;
+  }
+  /* 选中值里的「多模态」标签在窄区隐藏（发送时仍会做能力校验），把宽度留给模型名 */
+  .composer__model :deep(.model-option .n-tag) {
+    display: none;
+  }
 }
 /* 思考控制：标签 + 强度下拉（同设置页，含「关闭」） */
 .composer__thinking {

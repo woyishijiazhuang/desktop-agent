@@ -52,6 +52,11 @@
   --avatar-fg: var(--text-2);
   --row-gap: 22px;
 
+  /* 滚动条：静止时几乎隐形的 overlay，悬停/拖拽才加深（对齐 ChatGPT / VS Code 观感） */
+  --scrollbar-size: 6px;
+  --scrollbar-thumb: rgba(24, 24, 27, 0.18);
+  --scrollbar-thumb-hover: rgba(24, 24, 27, 0.36);
+
   /* 兼容旧引用（main.css body 仍用 --color-background / --color-text） */
   --color-background: var(--bg);
   --color-background-soft: var(--bg-soft);
@@ -101,6 +106,9 @@
   --hover-bg-strong: #2f2f33;
   --avatar-bg: #27272a;
   --avatar-fg: #a1a1aa;
+
+  --scrollbar-thumb: rgba(244, 244, 245, 0.16);
+  --scrollbar-thumb-hover: rgba(244, 244, 245, 0.32);
 }
 
 *,
@@ -153,18 +161,18 @@ body {
 
 /*
  * 全局滚动条归一化（兜底）。
- * 主滚动容器优先用 Naive UI 的 NScrollbar（自动主题化）；
- * 此处仅对组件内部残留的原生滚动（NCode 的 <pre>、NCollapse 溢出等）做统一细化，
- * 避免 Windows / Electron 默认粗大滚动条破坏视觉。
+ * 主滚动容器用 Naive UI 的 NScrollbar（overlay、悬停浮现）；此处的原生规则只服务
+ * 组件内部残留的滚动区（代码块 <pre>、折叠区、下拉列表、textarea），
+ * 统一成同尺寸、同色、无轨道底色的细条，避免 Windows 下出现系统灰粗条。
  */
 * {
   scrollbar-width: thin;
-  scrollbar-color: rgba(148, 163, 184, 0.5) transparent;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
 }
 
 *::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+  width: var(--scrollbar-size);
+  height: var(--scrollbar-size);
 }
 
 *::-webkit-scrollbar-track {
@@ -172,14 +180,12 @@ body {
 }
 
 *::-webkit-scrollbar-thumb {
-  background-color: rgba(148, 163, 184, 0.45);
-  border-radius: 8px;
-  border: 2px solid transparent;
-  background-clip: content-box;
+  background-color: var(--scrollbar-thumb);
+  border-radius: 999px;
 }
 
 *::-webkit-scrollbar-thumb:hover {
-  background-color: rgba(100, 116, 139, 0.7);
+  background-color: var(--scrollbar-thumb-hover);
 }
 
 *::-webkit-scrollbar-corner {
