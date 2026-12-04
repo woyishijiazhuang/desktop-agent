@@ -137,4 +137,28 @@ export class AppService extends IpcService {
     log.info('清空日志文件')
     return clearLogFile()
   }
+
+  // ==================== 数据目录（整库迁移/备份） ====================
+
+  /**
+   * 本地数据存放信息：整机迁移时关闭应用后整体复制该目录即可（data.db + attachments）。
+   * API Key 经 safeStorage 加密且密钥绑定当前系统账号，换机后需重新配置。
+   */
+  getStorageInfo(): { userDataDir: string; dbPath: string; attachmentsDir: string } {
+    const userDataDir = app.getPath('userData')
+    return {
+      userDataDir,
+      dbPath: join(userDataDir, 'data.db'),
+      attachmentsDir: join(userDataDir, 'attachments')
+    }
+  }
+
+  /** 在系统文件管理器中打开应用数据目录。 */
+  async openDataDir(): Promise<void> {
+    const dir = app.getPath('userData')
+    await mkdir(dir, { recursive: true })
+    log.info('打开数据目录', { dir })
+    const err = await shell.openPath(dir)
+    if (err) throw new Error(`无法打开目录: ${err}`)
+  }
 }

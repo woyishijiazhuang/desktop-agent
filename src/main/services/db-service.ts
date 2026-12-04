@@ -1,7 +1,9 @@
 import { IpcService } from 'electron-ipc-service'
 import { app, dialog } from 'electron'
-import { writeFile } from 'node:fs/promises'
-import { db } from '../database'
+import { readFile, stat, writeFile } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
+import { join } from 'node:path'
+import { db, resolveDefaultWorkdir } from '../database'
 import { resolveScopedWorkdir } from '../infra/ipc-scope'
 import { rendererClient } from '../infra/render-client'
 import { gcFileHistoryBlobs } from '../infra/file-history'
@@ -11,11 +13,14 @@ import { bashSessionManager } from '../agent/runtime/bash-session'
 import {
   deleteSessionAttachments,
   copyAttachmentToSession,
+  attachmentRoot,
+  saveImageAttachment,
   isLocalFileRef,
   fileRefToKey,
   toFileRef
 } from '../agent/context/attachment'
 import { extractMessageText } from '@shared/message-text'
+import { parseSessionTransfer, type TransferMessage } from '@shared/session-transfer'
 import { createLogger } from '../utils/log'
 import type {
   Session,
@@ -92,6 +97,18 @@ export type {
 
 /** 会话导出格式。 */
 export type SessionExportFormat = 'markdown' | 'json'
+
+/** 会话导入结果（渲染层据此提示与跳转）。 */
+export interface SessionImportResult {
+  session: Session
+  messageCount: number
+  /** 成功复制到新会话的本地图片数。 */
+  copiedImages: number
+  /** 源文件已不存在、降级为文字占位的图片数。 */
+  missingImages: number
+  /** 解析阶段产生的非致命告警。 */
+  warnings: string[]
+}
 
 const log = createLogger('dbService')
 
@@ -351,6 +368,74 @@ export class DbService extends IpcService {
     return filePath
   }
 
+  /**
+   * 从 JSON 文件导入会话：导入为新会话（不改动任何既有会话）。
+   *
+   * 附件策略：导出文件只带 `file:` 相对引用，不内嵌图片二进制。
+   *   - 源附件仍在本机 → 复制到新会话目录并改写引用（同机导入/重装后恢复可用）
+   *   - 源附件已丢失（换机导入）→ 该图片降级为文字占位，并计入 missingImages
+   * data URL 形式的内嵌图片会落盘到新会话目录。
+   */
+  async importSessionFromJsonFile(): Promise<SessionImportResult | null> {
+    const { canceled, filePaths } = await dialog.showOpenDialog({
+      title: '导入会话',
+      properties: ['openFile'],
+      filters: [{ name: 'JSON', extensions: ['json'] }]
+    })
+    if (canceled || filePaths.length === 0) return null
+    const filePath = filePaths[0]
+
+    const info = await stat(filePath)
+    if (info.size > MAX_IMPORT_FILE_BYTES) {
+      throw new Error('文件超过 100MB，无法导入（请确认是否选错了文件）')
+    }
+
+    let raw: unknown
+    try {
+      raw = JSON.parse(await readFile(filePath, 'utf-8'))
+    } catch {
+      throw new Error('文件内容不是合法的 JSON')
+    }
+
+    const data = parseSessionTransfer(raw)
+    const sessionId = crypto.randomUUID()
+    const workdir =
+      resolveScopedWorkdir() ?? db.listWorkspaces()[0]?.workdir ?? resolveDefaultWorkdir()
+
+    const prepared = await prepareImportedMessages(data.messages, sessionId)
+    const session = db.importSession({
+      id: sessionId,
+      workdir,
+      title: data.title,
+      systemPrompt: data.systemPrompt,
+      thinkingLevel: data.thinkingLevel,
+      plan: data.plan,
+      createdAt: data.createdAt,
+      messages: prepared.messages
+    })
+    cacheSessionWorkdir(session.id, session.workdir)
+
+    const warnings = [...data.warnings]
+    if (prepared.missingImages > 0) {
+      warnings.push(`${prepared.missingImages} 张图片在本机不存在，已替换为文字占位`)
+    }
+    log.info('导入会话', {
+      sessionId: session.id,
+      title: session.title,
+      filePath,
+      messageCount: prepared.messages.length,
+      copiedImages: prepared.copiedImages,
+      missingImages: prepared.missingImages
+    })
+    return {
+      session,
+      messageCount: prepared.messages.length,
+      copiedImages: prepared.copiedImages,
+      missingImages: prepared.missingImages,
+      warnings
+    }
+  }
+
   // ==================== 设置项（JSON） ====================
   // 注意：模型配置与加密 key 不在此暴露，由 src/main/agent/model-config.ts
   // 直接使用 db 单例操作，避免渲染进程接触加密后的 key。
@@ -391,6 +476,84 @@ export class DbService extends IpcService {
   getDbPath(): string {
     return db.getDbPath()
   }
+}
+
+// ==================== 导入辅助 ====================
+
+/** 导入文件大小上限（100MB）：防止误选大文件把主进程内存打满。 */
+const MAX_IMPORT_FILE_BYTES = 100 * 1024 * 1024
+
+interface ImportStats {
+  copiedImages: number
+  missingImages: number
+}
+
+/**
+ * 把导入消息里的图片引用落到新会话目录：
+ * - `file:` 引用 → 源文件存在则复制（同机导入），否则降级为文字占位
+ * - `data:` URL → 解码落盘为新附件（兼容内嵌图片的导出文件）
+ * - 其余 content 原样保留
+ */
+async function prepareImportedMessages(
+  rows: TransferMessage[],
+  sessionId: string
+): Promise<{ messages: TransferMessage[]; copiedImages: number; missingImages: number }> {
+  const stats: ImportStats = { copiedImages: 0, missingImages: 0 }
+  const messages: TransferMessage[] = []
+  for (const row of rows) {
+    messages.push({ ...row, content: await rewriteImages(row.content, sessionId, stats) })
+  }
+  return { messages, copiedImages: stats.copiedImages, missingImages: stats.missingImages }
+}
+
+async function rewriteImages(
+  content: unknown,
+  sessionId: string,
+  stats: ImportStats
+): Promise<unknown> {
+  if (!Array.isArray(content)) return content
+  const out: unknown[] = []
+  for (const rawBlock of content) {
+    const block = rawBlock as { type?: unknown; data?: unknown } | null
+    if (!block || typeof block !== 'object' || block.type !== 'image') {
+      out.push(rawBlock)
+      continue
+    }
+    const data = typeof block.data === 'string' ? block.data : null
+    if (!data) {
+      out.push(rawBlock)
+      continue
+    }
+    const dataUrl = /^data:([^;]+);base64,(.+)$/s.exec(data)
+    if (dataUrl) {
+      try {
+        const key = await saveImageAttachment(sessionId, dataUrl[1], dataUrl[2])
+        out.push({ ...block, data: toFileRef(key) })
+        stats.copiedImages++
+      } catch (err) {
+        log.warn('导入内嵌图片失败', { error: err instanceof Error ? err.message : String(err) })
+        out.push({ type: 'text', text: '[图片导入失败]' })
+        stats.missingImages++
+      }
+      continue
+    }
+    if (isLocalFileRef(data)) {
+      const key = fileRefToKey(data)
+      try {
+        if (!existsSync(join(attachmentRoot(), key))) throw new Error('附件文件不存在')
+        const newKey = await copyAttachmentToSession(key, sessionId)
+        out.push({ ...block, data: toFileRef(newKey) })
+        stats.copiedImages++
+      } catch {
+        // 换机/清理后源附件已不在：保留可读性，用文字占位代替坏图
+        out.push({ type: 'text', text: '[图片缺失：导入时未找到本地附件]' })
+        stats.missingImages++
+      }
+      continue
+    }
+    out.push(rawBlock)
+  }
+  return out
 }
 
 // ==================== 导出辅助 ====================

@@ -11,6 +11,11 @@ const trashCount = ref(0)
 /** 日志 / 崩溃目录路径（展示与打开用）。 */
 const diagInfo = ref<{ logDir: string; crashDumpsDir: string } | null>(null)
 
+/** 本地数据目录信息（整库迁移用）。 */
+const storageInfo = ref<{ userDataDir: string; dbPath: string; attachmentsDir: string } | null>(
+  null
+)
+
 /** 应用版本。 */
 const appVersion = ref('')
 
@@ -39,10 +44,20 @@ async function onClearLogs(): Promise<void> {
   message.success('日志已清空')
 }
 
+/** 在系统文件管理器中打开应用数据目录（整库迁移/备份用）。 */
+async function openDataDir(): Promise<void> {
+  try {
+    await mainClient.app.openDataDir()
+  } catch (err) {
+    message.error(err instanceof Error ? err.message : String(err))
+  }
+}
+
 onMounted(async () => {
   await Promise.all([
     loadTrashCount(),
     mainClient.app.getDiagnosticsInfo().then((info) => (diagInfo.value = info)),
+    mainClient.app.getStorageInfo().then((info) => (storageInfo.value = info)),
     mainClient.app.getAppVersion().then((v) => (appVersion.value = v))
   ])
 })
@@ -70,6 +85,36 @@ onMounted(async () => {
           </template>
           将彻底删除回收站中的 {{ trashCount }} 个会话及其消息，且无法恢复。确定吗？
         </NPopconfirm>
+      </div>
+    </NCard>
+
+    <NCard size="small" class="settings-card">
+      <template #header>
+        <span>备份与迁移</span>
+      </template>
+      <p class="settings-card__desc">
+        会话与图片附件全部存放在本机数据目录。整机迁移：退出应用后把整个数据目录复制到新设备的相同位置即可（API
+        Key 受系统安全存储保护，换机后需要重新填写）；只迁移或分享单个会话时，用会话菜单的「导出
+        JSON」，再在新设备的会话侧栏点击顶部工作区卡片 → 「导入会话（JSON）…」。
+      </p>
+      <div class="data-row">
+        <div class="data-row__info">
+          <span class="data-row__label">数据目录</span>
+          <code class="data-row__path">{{ storageInfo?.userDataDir }}</code>
+        </div>
+        <NButton size="small" tertiary :disabled="!storageInfo" @click="openDataDir">打开</NButton>
+      </div>
+      <div class="data-row data-row--gap">
+        <div class="data-row__info">
+          <span class="data-row__label">数据库文件</span>
+          <code class="data-row__path">{{ storageInfo?.dbPath }}</code>
+        </div>
+      </div>
+      <div class="data-row data-row--gap">
+        <div class="data-row__info">
+          <span class="data-row__label">图片附件目录</span>
+          <code class="data-row__path">{{ storageInfo?.attachmentsDir }}</code>
+        </div>
       </div>
     </NCard>
 

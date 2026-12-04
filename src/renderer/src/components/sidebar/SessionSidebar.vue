@@ -22,7 +22,8 @@ import {
   ChevronDownOutline,
   ChevronForwardOutline,
   FolderOpenOutline,
-  CopyOutline
+  CopyOutline,
+  DownloadOutline
 } from '@vicons/ionicons5'
 import { formatContextWindow, formatTokens } from '@renderer/utils/format'
 import { useSessionStore } from '@renderer/store/useSessionStore'
@@ -212,6 +213,25 @@ async function onNew(): Promise<void> {
   await sessionStore.startNewChat()
 }
 
+/** 导入会话 JSON（主进程弹选择框、解析并写入新会话，导入后自动进入该会话）。 */
+const importing = ref(false)
+async function onImport(): Promise<void> {
+  if (importing.value) return
+  importing.value = true
+  try {
+    const result = await mainClient.db.importSessionFromJsonFile()
+    if (!result) return
+    await sessionStore.upsertSession(result.session)
+    await sessionStore.select(result.session.id)
+    const detail = result.warnings.length > 0 ? `；${result.warnings.join('；')}` : ''
+    message.success(`已导入「${result.session.title}」，共 ${result.messageCount} 条消息${detail}`)
+  } catch (err) {
+    message.error(err instanceof Error ? err.message : String(err))
+  } finally {
+    importing.value = false
+  }
+}
+
 async function onSelect(session: Session): Promise<void> {
   // 点击已归档会话：先取消归档再进入（主流产品惯例，归档会话不该停留在已归档组）
   if (session.archived) {
@@ -330,11 +350,16 @@ function menuIcon(icon: Component): () => VNode {
   return () => h(NIcon, { size: 14 }, { default: () => h(icon) })
 }
 
-/** 点击工作区标识弹出的操作菜单：打开文件夹 / 管理工作区 / 复制路径。 */
+/**
+ * 点击工作区标识弹出的操作菜单：打开文件夹 / 管理工作区 / 复制路径 / 导入会话。
+ * 导入会话属低频维护操作，收进菜单而非常驻顶部按钮（避免与「新建对话」争夺视线）。
+ */
 const wsMenuOptions: DropdownOption[] = [
   { key: 'open-folder', label: '打开文件夹', icon: menuIcon(FolderOpenOutline) },
   { key: 'manage', label: '管理工作区', icon: menuIcon(SettingsOutline) },
-  { key: 'copy-path', label: '复制路径', icon: menuIcon(CopyOutline) }
+  { key: 'copy-path', label: '复制路径', icon: menuIcon(CopyOutline) },
+  { key: 'divider-import', type: 'divider' },
+  { key: 'import-session', label: '导入会话（JSON）…', icon: menuIcon(DownloadOutline) }
 ]
 /** 菜单弹出的目标工作区（卡片点击时记录；select 时据此执行）。 */
 const wsMenuWorkdir = ref<string | null>(null)
@@ -355,6 +380,8 @@ async function onWsMenuSelect(key: string): Promise<void> {
   } else if (key === 'copy-path') {
     await navigator.clipboard.writeText(workdir)
     message.success('路径已复制')
+  } else if (key === 'import-session') {
+    await onImport()
   }
 }
 

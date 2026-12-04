@@ -24,9 +24,36 @@ export interface SessionApiDeps {
   resolveDefaultWorkdir: () => string
 }
 
+/** 导入会话时的单条消息（已由 shared/session-transfer 归一化）。 */
+export interface ImportMessageInput {
+  role: string
+  content: unknown
+  toolCallId?: string | null
+  toolName?: string | null
+  model?: string | null
+  provider?: string | null
+  finishReason?: string | null
+  timestamp: number
+  metadata?: Record<string, unknown> | null
+}
+
+/** 导入会话参数（id 由 service 层生成，便于先复制附件到目标会话目录）。 */
+export interface ImportSessionParams {
+  id: string
+  workdir: string
+  title: string
+  systemPrompt?: string | null
+  thinkingLevel?: string | null
+  plan?: string | null
+  createdAt: number
+  messages: ImportMessageInput[]
+}
+
 /** 会话域 API（index.ts 组装进 db 门面）。 */
 export interface SessionApi {
   createSession(params?: CreateSessionParams): Session
+  /** 导入外部会话（JSON 导入）：整段历史一次性写入，消息时间戳与元数据按原样保留。 */
+  importSession(params: ImportSessionParams): Session
   getSession(id: string): Session | undefined
   /** 全部未删除会话；workdir 缺省返回所有工作区。 */
   listSessions(workdir?: string): Session[]
@@ -82,6 +109,63 @@ export function createSessionsApi(db: DatabaseSync, deps: SessionApiDeps): Sessi
         params?.parentSessionId ?? null
       )
       return api.getSession(id)!
+    },
+
+    /**
+     * 导入外部会话（JSON 导入）：
+     * 整段历史一次性写入（消息时间戳/元数据原样保留），FTS 索引同步建立。
+     * 压缩摘要不继承（导出文件里的 compress_last_index 指向源库消息 id，导入后无意义），
+     * 附件由 service 层在调用前复制到目标会话目录并改写引用。
+     */
+    importSession(params: ImportSessionParams): Session {
+      return transaction(db, () => {
+        const now = Date.now()
+        db.prepare(
+          `INSERT INTO sessions
+            (id, title, status, workdir, model, thinking_level, system_prompt, plan,
+             created_at, updated_at, last_active_at)
+           VALUES (?, ?, 'active', ?, NULL, ?, ?, ?, ?, ?, ?)`
+        ).run(
+          params.id,
+          params.title,
+          params.workdir,
+          params.thinkingLevel ?? null,
+          params.systemPrompt ?? null,
+          params.plan ?? null,
+          params.createdAt,
+          now,
+          now
+        )
+        for (const row of params.messages) {
+          const result = db
+            .prepare(
+              `INSERT INTO messages
+                (session_id, role, content, tool_call_id, tool_name, model, provider,
+                 finish_reason, timestamp, metadata)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+            )
+            .run(
+              params.id,
+              row.role,
+              JSON.stringify(row.content ?? null),
+              row.toolCallId ?? null,
+              row.toolName ?? null,
+              row.model ?? null,
+              row.provider ?? null,
+              row.finishReason ?? null,
+              row.timestamp,
+              row.metadata ? JSON.stringify(row.metadata) : null
+            ) as { lastInsertRowid: number | bigint }
+          const ftsText = toFtsIndexText(
+            [extractSearchableText(row.content), row.toolName ?? ''].join('\n')
+          )
+          db.prepare('INSERT INTO messages_fts (rowid, text) VALUES (?, ?)').run(
+            Number(result.lastInsertRowid),
+            ftsText
+          )
+        }
+        return api.getSession(params.id)!
+      })
     },
 
     getSession(id: string): Session | undefined {
