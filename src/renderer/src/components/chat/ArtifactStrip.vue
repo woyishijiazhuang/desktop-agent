@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, watchEffect } from 'vue'
+import { computed, onUnmounted, watch, watchEffect } from 'vue'
 import { NButton, NIcon, NTooltip } from 'naive-ui'
 import {
   DocumentTextOutline,
@@ -29,6 +29,21 @@ const previewStore = usePreviewStore()
 watchEffect(() => {
   if (props.paths.length > 0) void artifactStore.ensure(props.paths)
 })
+
+/**
+ * 同名产物原地覆盖（技能重新生成报告）时，尺寸 / 类型要跟着变。
+ * 监视由 store 统一调度：同路径只打一次 IPC，窗口不可见时跳过。
+ */
+let stopWatching: (() => void) | null = null
+watch(
+  () => props.paths,
+  (paths) => {
+    stopWatching?.()
+    stopWatching = paths.length > 0 ? artifactStore.watchPaths(paths) : null
+  },
+  { immediate: true }
+)
+onUnmounted(() => stopWatching?.())
 
 /** 只展示仍然存在的文件（已删除的卡片直接消失，不留死链接）。 */
 const items = computed<LocalFileInfo[]>(() =>

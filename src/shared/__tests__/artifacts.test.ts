@@ -8,7 +8,8 @@ import {
   isPathInside,
   localPathFromFileUrl,
   normalizeLocalPath,
-  outputDirOf
+  outputDirOf,
+  sameFileInfo
 } from '../artifacts'
 
 describe('normalizeLocalPath', () => {
@@ -145,5 +146,33 @@ describe('collectArtifacts', () => {
       paths: ['C:\\Work\\Demo\\output\\a.docx']
     })
     expect(out).toEqual(['C:/Work/Demo/output/a.docx'])
+  })
+})
+
+describe('sameFileInfo', () => {
+  const base = {
+    path: '/w/output/report.md',
+    name: 'report.md',
+    exists: true,
+    size: 1024,
+    kind: 'text' as const,
+    modifiedAt: 1000
+  }
+
+  it('展示字段完全一致视为无变化', () => {
+    expect(sameFileInfo(base, { ...base })).toBe(true)
+  })
+
+  it('大小或修改时间变化触发刷新', () => {
+    expect(sameFileInfo(base, { ...base, size: 2048 })).toBe(false)
+    expect(sameFileInfo(base, { ...base, modifiedAt: 2000 })).toBe(false)
+    expect(sameFileInfo(base, { ...base, kind: 'image' })).toBe(false)
+  })
+
+  it('存在 / 不存在之间的切换视为变化', () => {
+    expect(sameFileInfo(base, null)).toBe(false)
+    expect(sameFileInfo(null, base)).toBe(false)
+    expect(sameFileInfo(null, null)).toBe(true)
+    expect(sameFileInfo(undefined, undefined)).toBe(true)
   })
 })

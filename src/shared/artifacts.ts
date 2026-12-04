@@ -149,3 +149,23 @@ export interface LocalFileInfo {
   /** 修改时间（ms），用于「重新生成后刷新」判断。 */
   modifiedAt: number
 }
+
+/**
+ * 两次 stat 结果在卡片看来是否等价。
+ * 轮询同名产物时只比较展示相关字段（大小 / 类型 / 修改时间 / 名称），
+ * 相等就不写回 store，避免每 4 秒让所有消息重新渲染。
+ */
+export function sameFileInfo(
+  a: LocalFileInfo | null | undefined,
+  b: LocalFileInfo | null | undefined
+): boolean {
+  if (a === b) return true
+  if (!a || !b) return false
+  return (
+    a.exists === b.exists &&
+    a.size === b.size &&
+    a.kind === b.kind &&
+    a.modifiedAt === b.modifiedAt &&
+    a.name === b.name
+  )
+}

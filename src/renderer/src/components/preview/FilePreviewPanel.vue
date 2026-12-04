@@ -48,8 +48,12 @@ watch(
 
 /** 重新读取：顺带丢弃产物卡片对该文件的尺寸缓存（产物常被重新生成后覆盖）。 */
 async function onReload(): Promise<void> {
-  if (store.target) artifactStore.invalidate(store.target)
+  if (!store.target) return
+  const target = store.target
+  artifactStore.invalidate(target)
   await store.reload()
+  // 预览重新读取后立刻补一次 stat，卡片上的大小 / 时间不用等下一个轮询周期
+  void artifactStore.refresh([target])
 }
 
 async function onOpenExternal(): Promise<void> {
