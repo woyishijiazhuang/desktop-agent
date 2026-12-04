@@ -4,6 +4,7 @@ import { rendererClient } from '../../infra/render-client'
 import { db } from '../../database'
 import { createLogger } from '../../utils/log'
 import { isPlanMode, isPlanRunAutoAllow } from './plan-mode'
+import { isScheduledAutoAllow } from './schedule-auto-allow'
 import {
   getSessionWriteBoundary,
   isPathWithinAny,
@@ -245,10 +246,14 @@ async function decideFile(sessionId: string, path: string): Promise<ToolDecision
   return { decision: 'ask', hardAsk: false, target: path }
 }
 
-/** run 是否处于自动放行态（计划已批准 / 语音 run / 「跳过工具确认」任一生效）。 */
+/** run 是否处于自动放行态（计划已批准 / 定时任务 / 语音 run / 「跳过工具确认」任一生效）。 */
 function isRunAutoAllowed(sessionId: string, isVoiceAutoApprove?: () => boolean): boolean {
   if (isPlanRunAutoAllow(sessionId)) {
     log.debug('计划已批准：本轮危险工具自动放行', { sessionId })
+    return true
+  }
+  if (isScheduledAutoAllow(sessionId)) {
+    log.debug('定时任务无人值守：本轮危险工具自动放行（破坏性命令除外）', { sessionId })
     return true
   }
   if (isVoiceAutoApprove?.()) {

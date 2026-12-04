@@ -72,6 +72,11 @@ const routes: RouteRecordRaw[] = [
         component: () => import('../views/VoiceView.vue')
       },
       {
+        path: 'schedule',
+        name: 'settings-schedule',
+        component: () => import('../views/ScheduleView.vue')
+      },
+      {
         path: 'data',
         name: 'settings-data',
         component: () => import('../views/DataView.vue')

@@ -239,9 +239,31 @@ export function initSchema(db: DatabaseSync): void {
       FOREIGN KEY (session_id) REFERENCES sessions(id) ON DELETE CASCADE
     ) STRICT;
 
+    -- 定时任务：主进程调度器按 next_run_at 触发一次 agent run（见 infra/scheduler.ts）。
+    -- schedule 为 JSON（shared/schedule.ts 的 TaskSchedule）：once / interval / daily / weekly。
+    -- session_id 非空表示复用同一会话追加（否则每次新建会话）；next_run_at 由主进程计算，
+    -- 渲染层只读，避免两套时间漂移。last_status 的 running 在启动时会被复位为 aborted。
+    CREATE TABLE IF NOT EXISTS scheduled_tasks (
+      id              TEXT PRIMARY KEY,
+      title           TEXT NOT NULL,
+      prompt          TEXT NOT NULL,
+      workdir         TEXT NOT NULL DEFAULT '',
+      schedule        TEXT NOT NULL,
+      enabled         INTEGER NOT NULL DEFAULT 1,
+      session_id      TEXT,
+      auto_approve    INTEGER NOT NULL DEFAULT 1,
+      next_run_at     INTEGER,
+      last_run_at     INTEGER,
+      last_status     TEXT,
+      last_error      TEXT,
+      last_session_id TEXT,
+      run_count       INTEGER NOT NULL DEFAULT 0,
+      created_at      INTEGER NOT NULL DEFAULT (unixepoch() * 1000),
+      updated_at      INTEGER NOT NULL DEFAULT (unixepoch() * 1000)
+    ) STRICT;
+
     -- 单用户应用，无 user_id 概念。
-    CREATE INDEX IF NOT EXISTS idx_sessions_active ON sessions(last_active_at);
-    CREATE INDEX IF NOT EXISTS idx_sessions_parent ON sessions(parent_session_id);
+    CREATE INDEX IF NOT EXISTS idx_sessions_active ON sessions(last_active_at);    CREATE INDEX IF NOT EXISTS idx_sessions_parent ON sessions(parent_session_id);
     -- 会话按工作区隔离：列表/回收站按 (workdir, last_active_at) 过滤。
     CREATE INDEX IF NOT EXISTS idx_sessions_workdir_active ON sessions(workdir, last_active_at);
     CREATE INDEX IF NOT EXISTS idx_messages_session_id ON messages(session_id, id);
@@ -263,6 +285,8 @@ export function initSchema(db: DatabaseSync): void {
     CREATE INDEX IF NOT EXISTS idx_fcl_session ON file_change_log(session_id, id);
     CREATE INDEX IF NOT EXISTS idx_fcl_path ON file_change_log(path, id);
     CREATE INDEX IF NOT EXISTS idx_fcl_created ON file_change_log(created_at);
+    -- 调度器每轮只取「启用 + 到点」的任务，复合索引避免全表扫描。
+    CREATE INDEX IF NOT EXISTS idx_sched_due ON scheduled_tasks(enabled, next_run_at);
   `)
 
   // 轻量列清理：token 统计已由 usage_logs 取代，物理移除 messages 的 token 用量列与

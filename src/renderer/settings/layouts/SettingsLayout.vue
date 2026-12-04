@@ -19,6 +19,7 @@ import {
   LayersOutline,
   LockClosedOutline,
   MicOutline,
+  TimeOutline,
   InformationCircleOutline
 } from '@vicons/ionicons5'
 import { useSettingsStore } from '@renderer/store/useSettingsStore'
@@ -45,6 +46,7 @@ const navItems: { key: SettingsTabKey; label: string; icon: Component }[] = [
   { key: 'knowledge', label: '知识库', icon: LibraryOutline },
   { key: 'mcp', label: 'MCP', icon: GitNetworkOutline },
   { key: 'voice', label: '语音', icon: MicOutline },
+  { key: 'schedule', label: '定时任务', icon: TimeOutline },
   { key: 'data', label: '数据与诊断', icon: FolderOpenOutline },
   { key: 'about', label: '关于', icon: InformationCircleOutline }
 ]

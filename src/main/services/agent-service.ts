@@ -222,7 +222,12 @@ export class AgentService extends IpcService {
     images?: ImageContent[],
     files?: { name: string; text: string }[],
     skills?: string[],
-    options?: { voice?: boolean; voiceFast?: boolean }
+    options?: {
+      voice?: boolean
+      voiceFast?: boolean
+      /** 本轮 run 结束（成功或失败）时回调；定时任务调度器据此等待完成并记录状态。 */
+      onFinished?: (error?: string) => void
+    }
   ): Promise<void> {
     log.info('发送消息', {
       sessionId,
@@ -296,21 +301,28 @@ export class AgentService extends IpcService {
     // 标题生成：仅首条用户消息触发（title 仍为默认时），与 assistant 回复并行
     void this.manager.generateTitle(sessionId, text)
     // 不 await：让 agent 在后台跑，事件通过 subscribe 推送
-    void agent.prompt([userMsg]).catch((err) => {
-      log.error('prompt 运行失败', { sessionId, error: err })
-      // agent_end 已由事件桥推送（错误/中止均携带）时不补发，
-      // 避免第二个无 error 的 agent_end 覆盖真实失败态（错误轮次不弹错、重试条丢失）。
-      if (this.manager.hasRunEnded(sessionId)) return
-      // 兜底：确保 renderer 收到结束信号解除 busy，携带 error 让前端弹提示 + 标红
-      const errorMsg = err instanceof Error ? err.message : String(err)
-      rendererClient.agentEvent.onEvent({
-        sessionId,
-        event: { type: 'agent_end', messages: agent.state.messages },
-        error: errorMsg
+    void agent
+      .prompt([userMsg])
+      .then(() => options?.onFinished?.())
+      .catch((err) => {
+        log.error('prompt 运行失败', { sessionId, error: err })
+        // agent_end 已由事件桥推送（错误/中止均携带）时不补发，
+        // 避免第二个无 error 的 agent_end 覆盖真实失败态（错误轮次不弹错、重试条丢失）。
+        if (this.manager.hasRunEnded(sessionId)) {
+          options?.onFinished?.(err instanceof Error ? err.message : String(err))
+          return
+        }
+        // 兜底：确保 renderer 收到结束信号解除 busy，携带 error 让前端弹提示 + 标红
+        const errorMsg = err instanceof Error ? err.message : String(err)
+        rendererClient.agentEvent.onEvent({
+          sessionId,
+          event: { type: 'agent_end', messages: agent.state.messages },
+          error: errorMsg
+        })
+        // 兜底路径也补一条桌面通知（事件桥未推送 agent_end 时）
+        void notifyAgentFinished({ title: '任务出错', body: errorMsg })
+        options?.onFinished?.(errorMsg)
       })
-      // 兜底路径也补一条桌面通知（事件桥未推送 agent_end 时）
-      void notifyAgentFinished({ title: '任务出错', body: errorMsg })
-    })
   }
 
   // ==================== 附件（剪贴板截图） ====================

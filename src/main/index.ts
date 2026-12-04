@@ -15,6 +15,7 @@ import { applyStoredThemeMode } from './services/theme-service'
 import { createTray } from './infra/tray-service'
 import { createAppMenu } from './infra/app-menu-service'
 import { applyGlobalShortcut, disposeGlobalShortcut } from './infra/global-shortcut'
+import { startScheduler, stopScheduler } from './infra/scheduler'
 import { initAutoUpdateService } from './services/update-service'
 import { registerVoiceAssetScheme, installVoiceAssetProtocol } from './infra/asset-protocol'
 import icon from '../../resources/icon.png?asset'
@@ -105,6 +106,8 @@ app.whenReady().then(async () => {
   void cleanupOrphanAttachments()
   // 启动时连接已启用的 MCP server（失败不影响启动，状态可在设置页查看）
   void ipcMainServices.mcp.connectAll()
+  // 定时任务调度器：复位上次异常退出的运行态、补齐 next_run_at，然后开始轮询
+  startScheduler(ipcMainServices.agent)
 
   app.on('activate', function () {
     // On macOS it's common to re-create a window in the app when the
@@ -138,6 +141,8 @@ app.on('before-quit', () => {
   markQuitting()
   // 释放全局快捷键的系统级占用
   disposeGlobalShortcut()
+  // 停止定时任务轮询（运行中的任务随进程退出中断，状态在下次启动复位为 aborted）
+  stopScheduler()
   // 回收全部持久化 shell 与后台命令进程，避免孤儿进程
   bashSessionManager.disposeAll()
   // 终止全部 MCP server 进程树（stdio 子进程及其 npx/node 子孙），避免孤儿进程。

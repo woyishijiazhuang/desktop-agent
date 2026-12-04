@@ -351,6 +351,7 @@ export type SettingsTabKey =
   | 'knowledge'
   | 'mcp'
   | 'voice'
+  | 'schedule'
   | 'data'
   | 'about'
 
@@ -372,6 +373,7 @@ export const SETTINGS_TAB_KEYS: SettingsTabKey[] = [
   'knowledge',
   'mcp',
   'voice',
+  'schedule',
   'data',
   'about'
 ]

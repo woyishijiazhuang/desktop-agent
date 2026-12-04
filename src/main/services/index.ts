@@ -13,6 +13,7 @@ import { FileHistoryService } from './file-history-service'
 import { WorkspaceService } from './workspace-service'
 import { VoiceService } from './voice-service'
 import { UpdateService } from './update-service'
+import { ScheduleService } from './schedule-service'
 import { setWindowCloseGuard } from '../infra/window-manager'
 import { clearSessionPermissions } from '../agent/runtime/permission'
 import { bashSessionManager } from '../agent/runtime/bash-session'
@@ -35,7 +36,8 @@ export const ipcMainServices = initializeIpcMainServices([
   FileHistoryService,
   WorkspaceService,
   VoiceService,
-  UpdateService
+  UpdateService,
+  ScheduleService
 ])
 void ipcMainServices
 log.debug('IPC services 已注册', {
@@ -52,7 +54,8 @@ log.debug('IPC services 已注册', {
     'fileHistory',
     'workspace',
     'voice',
-    'update'
+    'update',
+    'schedule'
   ]
 })
 
