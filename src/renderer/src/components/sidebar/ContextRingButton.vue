@@ -62,6 +62,20 @@ const advice = computed(() => {
   return '上下文空间充足'
 })
 
+/** 胶囊文案：带上「上下文」二字（单看数字在角落没有语义）；不足 1% 显示 <1%，避免恒为 0%。 */
+const chipValue = computed(() => {
+  const u = usage.value
+  if (!u || u.contextWindow <= 0) return '上下文 —'
+  const p = percent.value
+  return p > 0 && p < 1 ? '上下文 <1%' : `上下文 ${Math.round(p)}%`
+})
+/** 悬停提示：补出绝对值，胶囊只放百分比。 */
+const chipTitle = computed(() => {
+  const u = usage.value
+  if (!u || u.contextWindow <= 0) return '上下文占用与压缩'
+  return `上下文占用 ${Math.round(percent.value)}%（${formatCompactTokens(u.usedTotal)} / ${formatContextWindow(u.contextWindow)}）· 点击查看明细`
+})
+
 // ==================== 数据刷新 ====================
 
 let timer: ReturnType<typeof setTimeout> | undefined
@@ -207,32 +221,18 @@ onBeforeUnmount(() => {
     :style="{ padding: '0', borderRadius: '12px', width: '330px' }"
   >
     <template #trigger>
-      <NButton
-        quaternary
-        circle
-        size="small"
-        class="sidebar__foot-btn ctx-ring"
+      <!-- 胶囊而非圆环：底部工具条需要「状态」与「操作」分区，圆环在这里既小又像卡住的进度；
+           胶囊用 6px 状态点 + 百分比数字表达同一信息，且宽度可控、不与其他圆形按钮抢形状 -->
+      <button
+        type="button"
+        class="ctx-chip"
         :class="stateClass"
         :disabled="disabled"
-        title="上下文占用与压缩"
+        :title="chipTitle"
       >
-        <template #icon>
-          <span class="ctx-ring__wrap">
-            <svg class="ctx-ring__svg" viewBox="0 0 36 36">
-              <circle class="ctx-ring__track" cx="18" cy="18" r="15" />
-              <circle
-                class="ctx-ring__fill"
-                cx="18"
-                cy="18"
-                r="15"
-                :stroke-dasharray="2 * Math.PI * 15"
-                :stroke-dashoffset="2 * Math.PI * 15 * (1 - percent / 100)"
-              />
-            </svg>
-            <NIcon :size="14" class="ctx-ring__icon"><ArchiveOutline /></NIcon>
-          </span>
-        </template>
-      </NButton>
+        <NIcon :size="13" class="ctx-chip__icon"><ArchiveOutline /></NIcon>
+        <span class="ctx-chip__value">{{ chipValue }}</span>
+      </button>
     </template>
 
     <!-- 详情面板：ECharts（gauge + 分段）+ 文本提示 + 压缩动作 -->
@@ -304,43 +304,55 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.ctx-ring__wrap {
-  position: relative;
+/* 上下文胶囊：底部左侧的「状态位」。不抢按钮形状，只表达占用量 */
+.ctx-chip {
   display: inline-flex;
   align-items: center;
-  justify-content: center;
-  width: 20px;
-  height: 20px;
-}
-.ctx-ring__svg {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  transform: rotate(-90deg);
-}
-.ctx-ring__track {
-  fill: none;
-  stroke: var(--bg-mute);
-  stroke-width: 2.5;
-}
-.ctx-ring__fill {
-  fill: none;
-  stroke: var(--primary);
-  stroke-width: 2.5;
-  stroke-linecap: round;
-  transition:
-    stroke-dashoffset 0.3s ease,
-    stroke 0.2s ease;
-}
-.ctx-ring--warn .ctx-ring__fill {
-  stroke: #f59e0b;
-}
-.ctx-ring--danger .ctx-ring__fill {
-  stroke: #ef4444;
-}
-.ctx-ring__icon {
+  gap: 4px;
+  height: 24px;
+  min-width: 0;
+  padding: 0 6px;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
   color: var(--text-2);
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+  flex-shrink: 1;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition:
+    background 0.12s ease,
+    color 0.12s ease;
+}
+.ctx-chip:hover:not(:disabled) {
+  background: var(--hover-bg);
+  color: var(--text-1);
+}
+.ctx-chip:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.ctx-chip__icon {
+  color: var(--text-3);
+  flex-shrink: 0;
+  transition: color 0.12s ease;
+}
+.ctx-chip:hover:not(:disabled) .ctx-chip__icon {
+  color: var(--text-2);
+}
+.ctx-chip.ctx-ring--warn .ctx-chip__icon {
+  color: #f59e0b;
+}
+.ctx-chip.ctx-ring--danger .ctx-chip__icon {
+  color: #ef4444;
+}
+.ctx-chip.ctx-ring--warn {
+  color: #b45309;
+}
+.ctx-chip.ctx-ring--danger {
+  color: #dc2626;
 }
 
 .ctx-detail {

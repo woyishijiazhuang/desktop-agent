@@ -604,49 +604,48 @@ function isSessionWaiting(id: string): boolean {
     <!-- 后台命令面板：全局展示运行中的后台命令（与当前会话无关） -->
     <BackgroundSessionsPanel />
 
-    <!-- 底部：收起侧栏 / 主题 / 压缩历史 / 设置 -->
+    <!-- 底部工具条：左「状态」（上下文占用，低频但需要随时可见）、右「操作」分组。
+         过去四个等权圆钮挤在左侧，形态不一（圆环 vs 图标）也没有分组，视觉上是散落的点 -->
     <div class="sidebar__footer">
-      <NButton
-        quaternary
-        circle
-        size="small"
-        class="sidebar__foot-btn"
-        title="收起侧栏（Cmd/Ctrl+B）"
-        @click="emit('collapse')"
-      >
-        <template #icon>
-          <NIcon><ChevronBackOutline /></NIcon>
-        </template>
-      </NButton>
-      <NButton
-        quaternary
-        circle
-        size="small"
-        class="sidebar__foot-btn"
-        :title="themeStore.isDark ? '切换到浅色' : '切换到深色'"
-        @click="themeStore.toggle()"
-      >
-        <template #icon>
-          <NIcon><SunnyOutline v-if="themeStore.isDark" /><MoonOutline v-else /></NIcon>
-        </template>
-      </NButton>
-      <ContextRingButton
-        class="sidebar__foot-btn"
-        :disabled="!canCompress"
-        @compress="onCompress"
-      />
-      <NButton
-        quaternary
-        circle
-        size="small"
-        class="sidebar__foot-btn"
-        title="设置"
-        @click="goToSettings"
-      >
-        <template #icon>
-          <NIcon><SettingsOutline /></NIcon>
-        </template>
-      </NButton>
+      <ContextRingButton :disabled="!canCompress" @compress="onCompress" />
+      <div class="sidebar__footer-actions">
+        <NButton
+          quaternary
+          circle
+          size="small"
+          class="sidebar__foot-btn"
+          :title="themeStore.isDark ? '切换到浅色' : '切换到深色'"
+          @click="themeStore.toggle()"
+        >
+          <template #icon>
+            <NIcon><SunnyOutline v-if="themeStore.isDark" /><MoonOutline v-else /></NIcon>
+          </template>
+        </NButton>
+        <NButton
+          quaternary
+          circle
+          size="small"
+          class="sidebar__foot-btn"
+          title="设置"
+          @click="goToSettings"
+        >
+          <template #icon>
+            <NIcon><SettingsOutline /></NIcon>
+          </template>
+        </NButton>
+        <NButton
+          quaternary
+          circle
+          size="small"
+          class="sidebar__foot-btn"
+          title="收起侧栏（Cmd/Ctrl+B）"
+          @click="emit('collapse')"
+        >
+          <template #icon>
+            <NIcon><ChevronBackOutline /></NIcon>
+          </template>
+        </NButton>
+      </div>
     </div>
 
     <!-- 重命名弹窗：NModal preset="dialog" 自带 teleport 到 body + 居中遮罩 -->
@@ -784,14 +783,23 @@ function isSessionWaiting(id: string): boolean {
   color: var(--text-3);
 }
 .sidebar__footer {
-  padding: 8px 10px;
-  border-top: 1px solid var(--border);
   display: flex;
   align-items: center;
-  gap: 4px;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 6px 8px 6px 10px;
+  border-top: 1px solid var(--border);
+}
+/* 操作分组：三个图标按钮成一簇，间距收到 1px（hover 底色连成一条），
+   与左侧上下文状态位拉开距离 */
+.sidebar__footer-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
 }
 .sidebar__foot-btn {
-  --n-size: 30px;
+  --n-size: 28px;
 }
 
 /* ===== 消息搜索结果项 ===== */

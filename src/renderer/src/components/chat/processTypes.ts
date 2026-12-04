@@ -32,3 +32,13 @@ export function contentToProcessItems(content: unknown): ProcessItem[] {
   }
   return out
 }
+
+/**
+ * 右侧提问导航的一项：一场对话里用户提过的一个问题。
+ * 用消息 DB id 作锚点（与消息行 data-mid 一致），点击时据此定位。
+ */
+export interface OutlineItem {
+  mid: number
+  /** 拍平并截断后的单行摘要（列表展示 + title） */
+  text: string
+}

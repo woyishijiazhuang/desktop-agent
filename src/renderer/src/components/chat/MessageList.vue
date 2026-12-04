@@ -7,9 +7,11 @@ import type { ToolResultMessage } from '@earendil-works/pi-ai'
 import MessageItem from './MessageItem.vue'
 import ActivityGroup from './ActivityGroup.vue'
 import WaitingRow from './WaitingRow.vue'
+import SessionOutline from './SessionOutline.vue'
 import CompressDivider from './CompressDivider.vue'
 import WelcomeView from './WelcomeView.vue'
-import { contentToProcessItems, type ProcessItem } from './processTypes'
+import { contentToProcessItems, type OutlineItem, type ProcessItem } from './processTypes'
+import { extractUserText } from '@renderer/utils/messageText'
 import { useStableMessageKeys } from '@renderer/composables/useStableMessageKeys'
 import { provideStickToBottomPause } from '@renderer/composables/useStickToBottomPause'
 import { useChatStore } from '@renderer/store/useChatStore'
@@ -227,6 +229,33 @@ function isFoldableStep(list: LayoutItem[], index: number): boolean {
 }
 
 /**
+ * 右边缘提问导航的数据源：取本轮布局里所有 user 消息（DB id + 拍平后的首段文本）。
+ * 文本只作列表摘要，完整内容仍在正文里，所以截断到 200 字足够（渲染层再单行省略）。
+ */
+function outlineText(content: unknown): string {
+  const raw = extractUserText(content).replace(/\s+/g, ' ').trim()
+  if (!raw) return '（仅附件）'
+  return raw.length > 80 ? `${raw.slice(0, 80)}…` : raw
+}
+
+const outlineItems = computed<OutlineItem[]>(() => {
+  const out: OutlineItem[] = []
+  for (const row of layout.value) {
+    if (row.kind !== 'message') continue
+    const m = row.message as { role?: string; id?: number; content?: unknown }
+    if (m.role !== 'user' || typeof m.id !== 'number') continue
+    out.push({ mid: m.id, text: outlineText(m.content) })
+  }
+  return out
+})
+
+/**
+ * 显示条件：至少 3 个提问（1~2 条时导航是噪音，点击范围还不如直接滚）
+ * 且消息区确实超过一屏（短会话不需要定位）。
+ */
+const outlineVisible = computed(() => outlineItems.value.length >= 3 && scrollOverflows.value)
+
+/**
  * 消息级「回退到此处」目标（仅 user 消息）：按消息时间戳换算该条之后最早的 applied 记录，
  * 交给 MessageItem 渲染悬停回退按钮。该条之后无改动（或已全部撤销）则不给入口。
  */
@@ -289,6 +318,18 @@ const scrollRef = ref<HTMLElement | null>(null)
 const contentEl = ref<HTMLElement | null>(null)
 /** 距底 <= 70px（「回到底部」按钮显隐）。 */
 const isNearBottom = ref(true)
+/** 滚动区是否可滚（超过一屏）：提问导航只在长会话出现，短会话不占右边缘 */
+const scrollOverflows = ref(false)
+/** 当前视口顶部所在的提问（右边缘导航高亮项）。 */
+const activeOutlineMid = ref<number | null>(null)
+// 切会话清空导航态：旧会话的高亮/溢出结论对新会话无意义，等新的滚动与尺寸数据重算
+watch(
+  () => props.sessionId,
+  () => {
+    activeOutlineMid.value = null
+    scrollOverflows.value = false
+  }
+)
 /** 上滚期间新增的对话消息数（「回到最新 · N」的 N；工具结果不计）。 */
 const unseenCount = ref(0)
 /** 是否跟随内容增长滚底。 */
@@ -319,6 +360,51 @@ function updateNearBottom(el: HTMLElement): void {
   if (isNearBottom.value) unseenCount.value = 0
 }
 
+/**
+ * 计算「当前阅读位置落在第几个提问」：取视口顶部下方最近的一条 user 行
+ * （顶部留 96px 余量，避免刚滚过提问行时就开始高亮下一段）。
+ * 用 rAF 合并滚动期间的重复调用。
+ */
+let outlineRaf = 0
+function updateOutlineActive(): void {
+  if (outlineRaf) return
+  outlineRaf = requestAnimationFrame(() => {
+    outlineRaf = 0
+    const el = scrollRef.value
+    if (!el) return
+    const rows = el.querySelectorAll<HTMLElement>('.row--user[data-mid]')
+    if (rows.length === 0) {
+      activeOutlineMid.value = null
+      return
+    }
+    const edge = el.getBoundingClientRect().top + 96
+    let current = Number(rows[0].dataset.mid)
+    for (const row of Array.from(rows)) {
+      if (row.getBoundingClientRect().top <= edge) current = Number(row.dataset.mid)
+      else break
+    }
+    activeOutlineMid.value = current
+  })
+}
+
+/** 提问导航跳转：把目标提问行滚到顶部（留 24px 呼吸），并闪一下定位。 */
+function jumpToOutline(mid: number): void {
+  const el = scrollRef.value
+  if (!el) return
+  const row = el.querySelector<HTMLElement>(`.row[data-mid="${mid}"]`)
+  if (!row) return
+  const offset = row.getBoundingClientRect().top - el.getBoundingClientRect().top
+  const top = el.scrollTop + offset - 24
+  // 先解除粘底，否则定位后内容继续增长会把视口拉回底部
+  stopStick()
+  settleAnchor = null
+  el.scrollTo({ top: Math.max(0, top), behavior: 'smooth' })
+  updateNearBottom(el)
+  activeOutlineMid.value = mid
+  row.classList.add('row--flash')
+  window.setTimeout(() => row.classList.remove('row--flash'), 1600)
+}
+
 /** 滚动位置变化后同步粘底跟随状态（近底则跟随，上滚则解除）。 */
 function syncStickState(el: HTMLElement): void {
   updateNearBottom(el)
@@ -330,6 +416,7 @@ function onScroll(): void {
   const el = scrollRef.value
   if (!el) return
   syncStickState(el)
+  updateOutlineActive()
   const s = settleAnchor
   if (s && s.el === el && s.lastScrollTop !== el.scrollTop) {
     // 用户在沉降窗口内主动滚动：恢复锚定交给原生 overflow-anchor，不再补锚
@@ -382,6 +469,9 @@ function openSettleWindow(el: HTMLElement, anchor: { mid: number; offset: number
 function onContentResize(): void {
   const el = scrollRef.value
   if (!el) return
+  // 溢出量超过约 1/4 屏才算「长会话」：提问导航只在需要定位时出现
+  scrollOverflows.value = el.scrollHeight - el.clientHeight > 240
+  updateOutlineActive()
   if (stick) {
     el.scrollTop = el.scrollHeight
     return
@@ -766,6 +856,14 @@ watch(
             <WaitingRow :active="showWaitingRow" :since="waitingSince" />
           </div>
         </NScrollbar>
+
+        <!-- 右边缘提问导航：长会话常驻（可收成窄条），点条目跳到对应提问 -->
+        <SessionOutline
+          v-if="outlineVisible"
+          :items="outlineItems"
+          :active-mid="activeOutlineMid"
+          @jump="jumpToOutline"
+        />
       </div>
 
       <!-- 回到最新：用户上滚离开底部时浮现；上滚期间有新回复则带计数 -->
