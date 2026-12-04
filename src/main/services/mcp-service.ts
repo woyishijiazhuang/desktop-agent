@@ -2,7 +2,7 @@ import { IpcService } from 'electron-ipc-service'
 import { db } from '../database'
 import type { CreateMcpServerParams, UpdateMcpServerParams } from '../database'
 import { mcpManager } from '../agent/mcp/index'
-import { seedBuiltinMcpServers } from '../agent/mcp/presets'
+import { seedBuiltinMcpServers, migrateBuiltinMcpPresets } from '../agent/mcp/presets'
 import { createLogger } from '../utils/log'
 import {
   rowToConfig,
@@ -68,9 +68,10 @@ export class McpService extends IpcService {
     return mcpManager.testConnection(input)
   }
 
-  /** 应用启动时：先补种内置 MCP 配置（默认关闭），再连接全部已启用 server（失败不影响启动）。 */
+  /** 应用启动时：先补种内置 MCP 配置（默认关闭），再升级历史预设参数，最后连接全部已启用 server（失败不影响启动）。 */
   connectAll(): Promise<void> {
     seedBuiltinMcpServers()
+    migrateBuiltinMcpPresets()
     return mcpManager.reload()
   }
 

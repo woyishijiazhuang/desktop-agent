@@ -156,7 +156,7 @@
 | 网页搜索                     | ✅（Tavily，需配 Key）                                                                                  | ✅                        | ✅                     | ✅                  | ✅               |
 | MCP 协议支持                 | ✅（stdio/HTTP）                                                                                        | ✅                        | ✅（Plugins）          | ✅（MCP/插件）      | ✅（一键装 MCP） |
 | 多 Agent 协作/子任务         | ✅（plan/general 子代理委派，可并行）                                                                   | ◐（Cowork/Dispatch）      | ✅（Work 多 Agent）    | ✅（Kimi 300 并发） | ✅（Agent 组）   |
-| 浏览器操作                   | ◐（内置 Playwright MCP 预设：默认关闭、headless、隔离 profile）                                         | ✅（Computer Use/Cowork） | ✅（内置浏览器）       | ✅（WebBridge）     | ❌               |
+| 浏览器操作                   | ◐（内置 Playwright MCP 预设：默认关闭、headless、profile 落盘可复用登录态；缺可见窗口与确认粒度）       | ✅（Computer Use/Cowork） | ✅（内置浏览器）       | ✅（WebBridge）     | ❌               |
 | 电脑屏幕操作（Computer Use） | ◐（内置 computer-use MCP 预设：默认关闭，需系统级屏幕/辅助功能授权）                                    | ✅（Cowork）              | ✅（Computer Use）     | ◐                   | ❌               |
 | 代码沙箱/运行代码            | ◐（bash 进程级沙箱已落地：macOS Seatbelt / Linux bwrap / Windows AppContainer，文件域为应用层路径判定） | ✅                        | ✅（数据分析）         | ✅                  | ❌               |
 | 插件/技能市场                | ✅（字节/腾讯双源在线技能）                                                                             | ✅（MCP 生态）            | ✅（Plugin Directory） | ✅（Skills）        | ✅（插件市场）   |
@@ -219,7 +219,7 @@
 | 产品打磨          | 3    | 命令面板、快捷键帮助页、i18n |
 | 工程与质量        | 2    | E2E、性能监控                |
 
-**◐ 待完善（10 项）**：长期记忆相关度向量注入、Artifacts 通用画布、首次启动分步向导、编辑消息后重发、消息内 Mermaid/SVG 图表渲染、代码沙箱（bash 进程级已落地，文件域为应用层路径判定）、自动更新（electron-updater 已实现，真实 publish 源待配置）、数据备份/恢复（数据目录可整目录复制迁移，缺内置备份包/恢复向导）、浏览器操作（内置 Playwright MCP 预设已具备能力，缺登录态复用 / 过程可见 / 确认粒度）、电脑操作（内置 computer-use MCP 预设已具备能力，缺逐次确认 / 免本机 Node 依赖）。
+**◐ 待完善（10 项）**：长期记忆相关度向量注入、Artifacts 通用画布、首次启动分步向导、编辑消息后重发、消息内 Mermaid/SVG 图表渲染、代码沙箱（bash 进程级已落地，文件域为应用层路径判定）、自动更新（electron-updater 已实现，真实 publish 源待配置）、数据备份/恢复（数据目录可整目录复制迁移，缺内置备份包/恢复向导）、浏览器操作（内置 Playwright MCP 预设已具备能力，登录态已落盘可复用，缺可见窗口 / 确认粒度）、电脑操作（内置 computer-use MCP 预设已具备能力，缺逐次确认 / 免本机 Node 依赖）。
 
 ---
 

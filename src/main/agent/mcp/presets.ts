@@ -1,5 +1,6 @@
 import type { BuiltinMcpPreset } from './types'
 import { db } from '../../database'
+import { isLegacyPlaywrightArgs, playwrightArgs } from '@shared/mcp-preset'
 import { createLogger } from '../../utils/log'
 
 const log = createLogger('mcp')
@@ -23,8 +24,14 @@ function systemChromeChannel(): 'chrome' | 'msedge' {
 
 /**
  * Playwright MCP：浏览器自动化（导航/点击/填表/截图/断言）。
- * 关键点：--browser 用系统已装 Chrome/Edge（channel），只下载 JS 包、不下载浏览器二进制；
- * --headless 后台运行、--isolated 不落盘会话。可在弹窗中按需调整。
+ *
+ * 参数取舍（对照 @playwright/mcp 0.0.86 的 --help 实测）：
+ * - `--browser` 用系统已装 Chrome/Edge（channel），只下载 JS 包、不下载浏览器二进制；
+ * - `--headless` 后台运行、不抢焦点；
+ * - **不再加 `--isolated`**：该参数让 profile 只留在内存，进程一退出登录态全丢，
+ *   等于每个任务都要重新登录一次。去掉后 profile 落到 Playwright 的默认目录，登录态跨任务保留。
+ *   注意 0.0.86 **没有** `--user-data-dir` 参数（早期设想的方案不可行），落盘位置由 Playwright 决定。
+ *   代价：同一 profile 不能被两个会话同时占用，并发任务会报「profile 已被使用」。
  */
 function playwrightPreset(): BuiltinMcpPreset {
   const browser = systemChromeChannel()
@@ -35,13 +42,15 @@ function playwrightPreset(): BuiltinMcpPreset {
       '微软官方 MCP：让 Agent 真实操作网页（打开页面、点击、填写表单、截图、跑断言）。可胜任网页测试、抓取与「帮我操作某个网页」类任务。',
     transport: 'stdio',
     command: 'npx',
-    args: ['-y', '@playwright/mcp@latest', '--browser', browser, '--headless', '--isolated'],
+    args: playwrightArgs(browser),
     env: {},
     url: '',
     note:
       `需要本机 Node.js（npx 随 Node 提供）。首次连接会联网拉取 @playwright/mcp 包（约几 MB），` +
       `但自动复用本机已装的${browser === 'msedge' ? ' Edge' : ' Chrome'}，无需下载浏览器。` +
-      `已按无头（--headless）后台运行；如需可见窗口可去掉该参数，或用 --browser 切换 msedge/chrome。`
+      `默认无头（--headless）后台运行；登录一次后状态留在本地，后续任务不用重复登录。` +
+      `想看到窗口并随时接管，删掉 --headless 即可（可见窗口会抢焦点）。` +
+      `注意：同一时间只能有一个会话使用这份浏览器配置，并发任务会提示 profile 被占用。`
   }
 }
 
@@ -146,4 +155,29 @@ export function seedBuiltinMcpServers(): void {
     })
     log.info('补种内置 MCP 服务器（默认关闭）', { presetId: p.id, id })
   }
+}
+
+/**
+ * 一次性升级内置预设参数（幂等，可每次启动调用）。
+ *
+ * 播种规则是「缺行即补、绝不覆盖已有行」（为了保留用户改过的参数），代价是**预设定义本身的变更
+ * 对存量行不生效**——Playwright 从 `--isolated` 改成落盘 profile 后，老配置依旧每次重新登录。
+ * 这里只替换「参数与旧版默认完全相同」的行：用户动过就不碰，宁可保持原样也不猜。
+ */
+export function migrateBuiltinMcpPresets(): void {
+  const id = `${BUILTIN_ID_PREFIX}playwright`
+  const row = db.getMcpServer(id)
+  if (!row?.args) return
+  let current: unknown
+  try {
+    current = JSON.parse(row.args)
+  } catch {
+    // args 被人为改坏时不动它：留给设置页修复，而不是静默重置
+    return
+  }
+  if (!isLegacyPlaywrightArgs(current, systemChromeChannel())) return
+  // 命中旧默认参数 → 视为「未自定义」，升级为新默认
+  const next = playwrightPreset().args
+  db.updateMcpServer(id, { args: next })
+  log.info('内置 Playwright 参数升级：登录态改为落盘', { to: next })
 }
