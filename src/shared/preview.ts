@@ -203,6 +203,40 @@ export function fromPreviewUrl(url: string): string {
   return decoded
 }
 
+/**
+ * 从 SVG 头部文本解析固有尺寸（宽高属性优先，其次 viewBox）。
+ *
+ * 只读开头几 KB 就够：`<svg>` 标签一定在最前面。没有可用尺寸（如 width="100%"）返回 null，
+ * 由调用方回退到浏览器默认行为。
+ */
+export function parseSvgIntrinsicSize(head: string): { width: number; height: number } | null {
+  const tag = head.slice(0, 4096).match(/<svg\b[^>]*>/i)
+  if (!tag) return null
+  const attr = (name: string): string | null => {
+    const m = tag[0].match(new RegExp(`${name}\\s*=\\s*["']([^"']+)["']`, 'i'))
+    return m ? m[1].trim() : null
+  }
+  const toPx = (raw: string | null): number | null => {
+    if (!raw) return null
+    const m = raw.match(/^([\d.]+)\s*(px)?$/i)
+    if (!m) return null
+    const n = Number(m[1])
+    return Number.isFinite(n) && n > 0 ? n : null
+  }
+  const w = toPx(attr('width'))
+  const h = toPx(attr('height'))
+  if (w && h) return { width: w, height: h }
+  const box = (attr('viewBox') ?? attr('viewbox'))?.split(/[\s,]+/).map(Number)
+  const boxValid = !!box && box.length === 4 && box[2] > 0 && box[3] > 0
+  // 只给了一边宽高：按 viewBox 比例补另一边
+  if (boxValid) {
+    if (w) return { width: w, height: (w * box![3]) / box![2] }
+    if (h) return { width: (h * box![2]) / box![3], height: h }
+    return { width: box![2], height: box![3] }
+  }
+  return null
+}
+
 /** 预览面板展示的字节数（B / KB / MB）。 */
 export function formatPreviewSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`
@@ -224,6 +258,13 @@ export interface PreviewInfo {
   size: number
   /** image / html：预览协议 URL。 */
   url?: string
+  /**
+   * 图片的固有像素尺寸（仅 SVG 会填）。
+   * 光有 viewBox 的 SVG 没有固有尺寸，浏览器会按可用宽度拉伸，
+   * 「原始大小」需要这个值才能画出真实像素。
+   */
+  intrinsicWidth?: number
+  intrinsicHeight?: number
   /** markdown：主进程消毒后的 HTML（渲染层 v-html）。 */
   html?: string
   /** text：UTF-8 原文（超出上限截断）。 */

@@ -21,7 +21,8 @@ import {
   resolveAgentSessionWorkdir,
   resolveSessionWorkdir,
   cacheSessionWorkdir,
-  dropSessionWorkdir
+  dropSessionWorkdir,
+  ensureArtifactDir
 } from './runtime/workdir'
 import { readAgentMdForInjection } from './context/agent-md'
 import { LoopDetector } from './runtime/loop-detector'
@@ -482,15 +483,19 @@ export class AgentManager {
     // 后续任何重建（LRU 驱逐/设置切换/retry/MCP 变更）都直接复用快照——否则 buildSystemCapabilitySections
     // 每次都会注入新的「当前时间」，改动 systemPrompt 前缀，前缀缓存永远无法命中。
     // 快照失效时机：自定义提示词变更（updateSession 自动清空）、全局默认提示词变更（clearResolvedSystemPrompts）。
+    // 工作目录：会话所属工作区（sessions.workdir，即工作区窗口绑定目录）。
+    // 每次创建 Agent 都解析一次并登记缓存（bash 默认 cwd 读同一来源）；
+    // 产物目录（<workdir>/output）顺带建好——提示词里让模型往这里放交付物，
+    // 技能脚本不会自动建父目录，缺目录会直接失败。只建目录，成本是一次 mkdir。
+    const workdir = resolveAgentSessionWorkdir(sessionId)
+    cacheSessionWorkdir(sessionId, workdir)
+    ensureArtifactDir(workdir)
     let systemPrompt = ctx.session.resolvedSystemPrompt
     if (!systemPrompt) {
       const customPrompt =
         ctx.session.systemPrompt ?? db.getSetting<string>(SETTING_DEFAULT_SYSTEM_PROMPT)
-      // 工作目录：会话所属工作区（sessions.workdir，即工作区窗口绑定目录）。
-      // 传入能力指引使「工作目录」行展示真实值；bash 工具默认 cwd 也读同一来源。
-      // Shell：传入实际探测结果（Windows 依 PATH 有无 bash 选择），agent 语法与真实 shell 匹配。
-      const workdir = resolveAgentSessionWorkdir(sessionId)
-      cacheSessionWorkdir(sessionId, workdir)
+      // 传入能力指引使「工作目录」行展示真实值；Shell 传实际探测结果（Windows 依 PATH
+      // 有无 bash 选择），agent 语法与真实 shell 匹配。
       const shellKind = resolveShell().kind
       const systemPromptParts = [
         customPrompt?.trim() ? customPrompt : buildDefaultSystemPrompt(workdir, shellKind),

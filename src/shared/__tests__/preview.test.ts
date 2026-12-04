@@ -4,6 +4,7 @@ import {
   formatPreviewSize,
   fromPreviewUrl,
   isPreviewable,
+  parseSvgIntrinsicSize,
   previewKindOf,
   previewSizeLimit,
   toPreviewUrl,
@@ -100,5 +101,32 @@ describe('formatPreviewSize', () => {
     expect(formatPreviewSize(512)).toBe('512 B')
     expect(formatPreviewSize(2048)).toBe('2.0 KB')
     expect(formatPreviewSize(5 * 1024 * 1024)).toBe('5.0 MB')
+  })
+})
+
+describe('parseSvgIntrinsicSize', () => {
+  it('优先用宽高属性', () => {
+    expect(parseSvgIntrinsicSize('<svg width="24" height="18" viewBox="0 0 48 36">')).toEqual({
+      width: 24,
+      height: 18
+    })
+  })
+
+  it('只有 viewBox 时用 viewBox 尺寸', () => {
+    expect(parseSvgIntrinsicSize('<svg viewBox="0 0 24 24">')).toEqual({ width: 24, height: 24 })
+    expect(parseSvgIntrinsicSize("<svg viewBox='0 0 120 60'>")).toEqual({ width: 120, height: 60 })
+  })
+
+  it('只给一边宽高时按 viewBox 比例补另一边', () => {
+    expect(parseSvgIntrinsicSize('<svg width="48" viewBox="0 0 24 12">')).toEqual({
+      width: 48,
+      height: 24
+    })
+  })
+
+  it('百分比宽高等无法换算的返回 null', () => {
+    expect(parseSvgIntrinsicSize('<svg width="100%" height="100%">')).toBeNull()
+    expect(parseSvgIntrinsicSize('<svg>')).toBeNull()
+    expect(parseSvgIntrinsicSize('not an svg')).toBeNull()
   })
 })

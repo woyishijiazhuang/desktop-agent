@@ -4,6 +4,7 @@ import path from 'node:path'
 import { performance } from 'node:perf_hooks'
 import { mkdirSync } from 'node:fs'
 import { createLogger } from '../utils/log'
+import { SYSTEM_PROMPT_REVISION } from '../agent/types'
 import { initSchema } from './schema'
 import { createSessionsApi } from './sessions'
 import { createMessagesApi } from './messages'
@@ -82,6 +83,30 @@ export { resolveDefaultWorkdir }
     log.info('工作区迁移完成', {
       workdir: legacyWorkdir,
       backfilledSessions: backfilled.changes
+    })
+  }
+}
+
+// ==================== 内置提示词版本 ====================
+// 内置系统提示的固定段落由代码拼装，但会话会把首次拼装结果固化成快照（保前缀缓存）。
+// 段落变更后老会话不会自动感知，因此用版本号触发一次性失效：版本不一致就清空快照，
+// 下次 Agent 创建时按新代码重建。幂等：只在不一致时执行一次。
+{
+  const row = raw.prepare("SELECT value FROM settings WHERE key = 'prompt.revision'").get() as
+    | { value: string }
+    | undefined
+  const applied = row ? Number(JSON.parse(row.value)) : 0
+  if (applied !== SYSTEM_PROMPT_REVISION) {
+    const cleared = raw.prepare('UPDATE sessions SET resolved_system_prompt = NULL').run()
+    raw
+      .prepare(
+        "INSERT INTO settings (key, value) VALUES ('prompt.revision', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value"
+      )
+      .run(JSON.stringify(SYSTEM_PROMPT_REVISION))
+    log.info('内置提示词版本变更，会话提示快照已失效', {
+      from: applied,
+      to: SYSTEM_PROMPT_REVISION,
+      sessions: cleared.changes
     })
   }
 }

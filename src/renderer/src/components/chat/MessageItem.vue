@@ -27,9 +27,11 @@ import ToolCallCard from './ToolCallCard.vue'
 import UserImageBlock from './UserImageBlock.vue'
 import UserFileBlock from './UserFileBlock.vue'
 import UserSkillBlock from './UserSkillBlock.vue'
+import ArtifactStrip from './ArtifactStrip.vue'
 import { useChatStore } from '@renderer/store/useChatStore'
 import { usePreviewStore } from '@renderer/store/usePreviewStore'
 import { useFileHistoryStore } from '@renderer/store/useFileHistoryStore'
+import { useWindowStore } from '@renderer/store/useWindowStore'
 import type { RevertTarget } from '@renderer/store/useFileHistoryStore'
 import type { FileChangeItem } from '@main/infra/file-history'
 import { useThemeStore } from '@renderer/store/useThemeStore'
@@ -37,6 +39,7 @@ import { useCopy } from '@renderer/composables/useCopy'
 import { useStickToBottomPause } from '@renderer/composables/useStickToBottomPause'
 import { tryPrettyJSON, toCodeFence } from '@renderer/utils/codeBlock'
 import { summarizeToolResult } from '@renderer/utils/toolResult'
+import { collectArtifacts, extractFileLinkPaths } from '@shared/artifacts'
 import { mainClient } from '@renderer/utils/main-client'
 import { chatMessageContextKey } from './chatMessageContext'
 import { extractMessageText } from '@shared/message-text'
@@ -66,6 +69,7 @@ const emit = defineEmits<{ regenerate: [] }>()
 const chatStore = useChatStore()
 const previewStore = usePreviewStore()
 const fileHistoryStore = useFileHistoryStore()
+const windowStore = useWindowStore()
 const themeStore = useThemeStore()
 const { copy } = useCopy()
 const pauseStick = useStickToBottomPause()
@@ -332,6 +336,31 @@ function onRevert(): void {
 }
 
 /**
+ * 本消息的产物（工作区 output/ 下的交付文件）。
+ *
+ * 两路来源互补：工具的文件变更记录（write_file / edit_file 一定有路径）+
+ * 回复文本里的 `file://` 链接（技能脚本跑出来的 docx/xlsx/pptx 只能这样暴露）。
+ * 只保留 output/ 下的，避免把源码改动也堆成产物卡片。是否真的存在由卡片侧 stat 决定。
+ */
+const artifactPaths = computed<string[]>(() => {
+  if (isUser.value || isToolResult.value) return []
+  const workdir = windowStore.state.workdir
+  if (!workdir) return []
+  const sid = chatStore.currentSessionId
+  const paths: string[] = []
+  const links: string[] = []
+  for (const b of blocks.value) {
+    if (b.kind === 'toolCall') {
+      const item = sid ? fileHistoryStore.getItem(sid, b.toolCall.id) : undefined
+      if (item?.path) paths.push(item.path)
+    } else if (b.kind === 'text') {
+      links.push(...extractFileLinkPaths(b.text))
+    }
+  }
+  return collectArtifacts({ workdir, paths, links })
+})
+
+/**
  * 本行工具调用中「仍可撤销」的文件变更：write_file / edit_file 每次落盘一条，
  * 其撤销入口渲染在行悬停操作条（时间 + 复制那一排），而非工具卡片头部。
  * 一个 assistant 消息含多次写文件时会有多个入口（各自的 title 标明文件与工具）。
@@ -555,6 +584,8 @@ provide(chatMessageContextKey, messageId)
             />
           </template>
         </template>
+        <!-- 产物卡片：交付文件点开即预览（技能脚本生成的 Office / 图片 / 网页产物） -->
+        <ArtifactStrip v-if="artifactPaths.length > 0" :paths="artifactPaths" />
       </div>
 
       <!-- 悬停操作条：时间戳 + 复制（始终）+ 撤销文件改动（含 write_file/edit_file 的行）

@@ -1,6 +1,7 @@
 import { app } from 'electron'
 import { join } from 'node:path'
 import { mkdirSync } from 'node:fs'
+import { ARTIFACT_DIR_NAME } from '@shared/artifacts'
 import { db } from '../../database'
 
 /**
@@ -38,6 +39,19 @@ export function resolveSessionWorkdir(sessionId: string): string | undefined {
 /** 兜底工作目录（会话缺失时的默认值，落在用户数据目录，开发/生产一致）。 */
 function defaultWorkdir(): string {
   return join(app.getPath('userData'), 'work')
+}
+
+/**
+ * 确保工作区的产物目录（`<workdir>/output`）存在，返回其绝对路径。
+ *
+ * 系统提示里告诉模型「交付物统一放这里」，所以目录必须真的存在——技能脚本里的
+ * `python-docx` / `openpyxl` 不会像 write_file 那样自动建父目录，目录缺失会直接报错。
+ * 只在 Agent 创建时调一次（不是每次工具调用），避免给 bash 热路径增加 syscall。
+ */
+export function ensureArtifactDir(workdir: string): string {
+  const dir = join(workdir, ARTIFACT_DIR_NAME)
+  mkdirSync(dir, { recursive: true })
+  return dir
 }
 
 /** 解析会话工作目录并确保存在（Agent 创建/工具执行用；会话缺失时回退默认目录）。 */

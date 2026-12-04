@@ -4,12 +4,14 @@ import { basename, dirname, isAbsolute, join } from 'node:path'
 import { mkdir, open, stat } from 'node:fs/promises'
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { normalizeAccelerator } from '@shared/accelerator'
+import type { LocalFileInfo } from '@shared/artifacts'
 import {
   MAX_PREVIEW_TEXT_CHARS,
   PREVIEW_LIMITS,
   extOf,
   formatPreviewSize,
   previewKindOf,
+  parseSvgIntrinsicSize,
   previewSizeLimit,
   toPreviewUrl,
   type PreviewInfo
@@ -107,7 +109,19 @@ export class AppService extends IpcService {
           note: `文件 ${formatPreviewSize(info.size)}，超过应用内预览上限 ${formatPreviewSize(limit)}，请用系统程序打开。`
         }
       }
-      return { ...base, url: toPreviewUrl(path) }
+      // SVG 常常只有 viewBox 没有宽高，浏览器会按可用宽度铺满——
+      // 把固有尺寸带给渲染层，「原始大小」才能画出真实像素
+      const svgSize =
+        extOf(path) === '.svg'
+          ? parseSvgIntrinsicSize(
+              await readTextHead(path, info.size, 4096).then((r) => r.text ?? '')
+            )
+          : null
+      return {
+        ...base,
+        url: toPreviewUrl(path),
+        ...(svgSize ? { intrinsicWidth: svgSize.width, intrinsicHeight: svgSize.height } : {})
+      }
     }
 
     if (kind === 'markdown' || kind === 'text') {
@@ -156,6 +170,38 @@ export class AppService extends IpcService {
     }
 
     return { ...base, note: '该类文件暂不支持在应用内预览，请用系统程序打开。' }
+  }
+
+  /**
+   * 批量查看本地文件是否还在、多大、什么类型（消息里的「产物卡片」用）。
+   *
+   * 产物卡片的数据源是路径与回复里的链接，两者都可能已经失效（文件被删/被移动），
+   * 因此渲染前统一 stat 一次：不存在的卡片直接不展示，避免点开才发现是空链接。
+   * 只读 stat，不读内容，成本可控；单次上限 50 条防止被异常调用拖慢。
+   */
+  async inspectFiles(paths: string[]): Promise<LocalFileInfo[]> {
+    const targets = paths.slice(0, 50)
+    const results = await Promise.all(
+      targets.map(async (target): Promise<LocalFileInfo | null> => {
+        let path: string
+        try {
+          path = AppService.localPathOf(target)
+        } catch {
+          return null
+        }
+        const info = await stat(path).catch(() => null)
+        const isFile = info?.isFile() === true
+        return {
+          path,
+          name: basename(path),
+          exists: isFile,
+          size: isFile ? info!.size : 0,
+          kind: previewKindOf(path),
+          modifiedAt: isFile ? info!.mtimeMs : 0
+        }
+      })
+    )
+    return results.filter((r): r is LocalFileInfo => r !== null)
   }
 
   /**

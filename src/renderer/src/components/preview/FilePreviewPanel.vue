@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { NButton, NIcon, NSpin, NTag, NTooltip } from 'naive-ui'
 import { CloseOutline, FolderOpenOutline, OpenOutline, RefreshOutline } from '@vicons/ionicons5'
 import { usePreviewStore } from '@renderer/store/usePreviewStore'
+import { useArtifactStore } from '@renderer/store/useArtifactStore'
 import { mainClient } from '@renderer/utils/main-client'
 import { PREVIEW_KIND_LABELS, formatPreviewSize } from '@shared/preview'
 
@@ -16,10 +17,40 @@ import { PREVIEW_KIND_LABELS, formatPreviewSize } from '@shared/preview'
  * - text / pdf / office → 纯文本（pdf/office 为提取结果，排版仍在系统程序里看）
  */
 const store = usePreviewStore()
+const artifactStore = useArtifactStore()
 
 const info = computed(() => store.info)
 const textContent = computed(() => info.value?.text ?? info.value?.extractedText ?? null)
 const isDoc = computed(() => info.value?.kind === 'pdf' || info.value?.kind === 'office')
+
+/**
+ * 图片显示模式：默认「适应窗口」（完整看到内容），可切「原始大小」。
+ * 图标类小图（16×16 的 SVG 徽标）在适应窗口下会被放大到铺满面板反而糊，
+ * 看原始尺寸才是它们正确的样子。
+ */
+const imageActualSize = ref(false)
+const isImage = computed(() => info.value?.kind === 'image')
+/** 「原始大小」时的显式像素尺寸：SVG 只有 viewBox 时浏览器会按可用宽度铺满，需要主进程给的固有尺寸。 */
+const imageActualStyle = computed(() => {
+  if (!imageActualSize.value) return undefined
+  const w = info.value?.intrinsicWidth
+  const h = info.value?.intrinsicHeight
+  if (!w || !h) return undefined
+  return { width: `${w}px`, height: `${h}px` }
+})
+// 切换文件后回到默认模式，避免上次的偏好影响下一个文件
+watch(
+  () => info.value?.path,
+  () => {
+    imageActualSize.value = false
+  }
+)
+
+/** 重新读取：顺带丢弃产物卡片对该文件的尺寸缓存（产物常被重新生成后覆盖）。 */
+async function onReload(): Promise<void> {
+  if (store.target) artifactStore.invalidate(store.target)
+  await store.reload()
+}
 
 async function onOpenExternal(): Promise<void> {
   if (!store.target) return
@@ -52,9 +83,18 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
           </div>
         </div>
         <div class="preview__actions">
+          <NButton
+            v-if="isImage"
+            quaternary
+            size="small"
+            :title="imageActualSize ? '缩放到适合面板大小' : '按图片原始像素显示'"
+            @click="imageActualSize = !imageActualSize"
+          >
+            {{ imageActualSize ? '适应窗口' : '原始大小' }}
+          </NButton>
           <NTooltip>
             <template #trigger>
-              <NButton quaternary size="small" @click="store.reload()">
+              <NButton quaternary size="small" @click="onReload">
                 <template #icon
                   ><NIcon><RefreshOutline /></NIcon
                 ></template>
@@ -104,8 +144,12 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
             sandbox="allow-scripts allow-forms allow-modals"
             referrerpolicy="no-referrer"
           />
-          <div v-else-if="info.kind === 'image' && info.url" class="preview__image">
-            <img :src="info.url" :alt="info.name" />
+          <div
+            v-else-if="info.kind === 'image' && info.url"
+            class="preview__image"
+            :class="{ 'is-actual': imageActualSize }"
+          >
+            <img :src="info.url" :alt="info.name" :style="imageActualStyle" />
           </div>
           <!-- info.html 由主进程 renderSafeMarkdown 消毒（原始 HTML 全转义、链接限 http/https），不是模型直出，故此处 v-html 安全 -->
           <!-- eslint-disable vue/no-v-html -->
@@ -235,6 +279,19 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
   object-fit: contain;
   box-shadow: var(--shadow-md);
   border-radius: var(--radius);
+}
+/* 原始大小：不缩放、不拉伸，超出面板就滚动查看（容器已有 overflow:auto） */
+.preview__image.is-actual {
+  align-items: flex-start;
+  justify-content: flex-start;
+}
+.preview__image.is-actual img {
+  flex: 0 0 auto;
+  width: auto;
+  height: auto;
+  max-width: none;
+  max-height: none;
+  object-fit: none;
 }
 
 .preview__text {
