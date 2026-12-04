@@ -2,6 +2,7 @@ import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import { mainClient } from '../utils/main-client'
 import type {
+  ChatDisplayMode,
   FindSkillSource,
   InstalledSkill,
   ThinkingLevel,
@@ -24,6 +25,8 @@ import {
   SETTING_KB_ENABLED,
   SETTING_AUTO_COMPRESS_ENABLED,
   SETTING_AUTO_COMPRESS_THRESHOLD,
+  SETTING_CHAT_DISPLAY_MODE,
+  DEFAULT_CHAT_DISPLAY_MODE,
   SETTING_CLOSE_TO_TRAY,
   SETTING_TITLE_BAR_MODE,
   SETTING_GLOBAL_SHORTCUT_ENABLED,
@@ -107,6 +110,8 @@ export const useSettingsStore = defineStore('settings', () => {
   const autoCompressEnabled = ref<boolean>(DEFAULT_AUTO_COMPRESS_ENABLED)
   /** 自动压缩阈值：未压缩上下文达到模型窗口的该百分比时触发（0~100）。 */
   const autoCompressThreshold = ref<number>(DEFAULT_AUTO_COMPRESS_THRESHOLD)
+  /** 对话展示方式：简约（过程折叠成工作摘要）/ 详细（每步一张卡）。纯渲染偏好。 */
+  const chatDisplayMode = ref<ChatDisplayMode>(DEFAULT_CHAT_DISPLAY_MODE)
   /** 桌面通知开关（默认开启；关闭后不弹系统通知）。 */
   const notificationsEnabled = ref(true)
   /** 跳过工具确认（默认关闭；开启后危险工具免确认，破坏性命令除外）。 */
@@ -173,6 +178,7 @@ export const useSettingsStore = defineStore('settings', () => {
           SETTING_KB_ENABLED,
           SETTING_AUTO_COMPRESS_ENABLED,
           SETTING_AUTO_COMPRESS_THRESHOLD,
+          SETTING_CHAT_DISPLAY_MODE,
           SETTING_CLOSE_TO_TRAY,
           SETTING_TITLE_BAR_MODE,
           SETTING_GLOBAL_SHORTCUT_ENABLED,
@@ -264,6 +270,9 @@ export const useSettingsStore = defineStore('settings', () => {
     const thr = settings[SETTING_AUTO_COMPRESS_THRESHOLD] as number | undefined
     autoCompressThreshold.value =
       typeof thr === 'number' && thr >= 50 && thr <= 100 ? thr : DEFAULT_AUTO_COMPRESS_THRESHOLD
+    const mode2 = settings[SETTING_CHAT_DISPLAY_MODE] as ChatDisplayMode | undefined
+    chatDisplayMode.value =
+      mode2 === 'detailed' || mode2 === 'compact' ? mode2 : DEFAULT_CHAT_DISPLAY_MODE
     closeToTray.value = (settings[SETTING_CLOSE_TO_TRAY] as boolean | undefined) ?? false
     const mode = settings[SETTING_TITLE_BAR_MODE] as TitleBarMode | undefined
     titleBarMode.value = mode === 'custom' || mode === 'native' ? mode : 'native'
@@ -360,6 +369,16 @@ export const useSettingsStore = defineStore('settings', () => {
     if (!Number.isFinite(v) || v < 50 || v > 100) return
     await mainClient.db.setSetting(SETTING_AUTO_COMPRESS_THRESHOLD, v)
     autoCompressThreshold.value = v
+  }
+
+  /**
+   * 切换对话展示方式（简约 / 详细）。
+   * 纯渲染偏好：写库 + 本地状态，聊天窗口经 settingChanged 广播同步，不涉及 Agent 重建。
+   */
+  async function saveChatDisplayMode(mode: ChatDisplayMode): Promise<void> {
+    if (mode !== 'detailed' && mode !== 'compact') return
+    await mainClient.db.setSetting(SETTING_CHAT_DISPLAY_MODE, mode)
+    chatDisplayMode.value = mode
   }
 
   async function saveNotificationsEnabled(v: boolean): Promise<void> {
@@ -590,6 +609,9 @@ export const useSettingsStore = defineStore('settings', () => {
       case SETTING_AUTO_COMPRESS_THRESHOLD:
         autoCompressThreshold.value = value as number
         break
+      case SETTING_CHAT_DISPLAY_MODE:
+        chatDisplayMode.value = (value as ChatDisplayMode) ?? DEFAULT_CHAT_DISPLAY_MODE
+        break
       case SETTING_CLOSE_TO_TRAY:
         closeToTray.value = value as boolean
         break
@@ -763,6 +785,7 @@ export const useSettingsStore = defineStore('settings', () => {
     kbEnabled,
     autoCompressEnabled,
     autoCompressThreshold,
+    chatDisplayMode,
     notificationsEnabled,
     closeToTray,
     globalShortcutEnabled,
@@ -814,6 +837,7 @@ export const useSettingsStore = defineStore('settings', () => {
     saveKbEnabled,
     saveAutoCompressEnabled,
     saveAutoCompressThreshold,
+    saveChatDisplayMode,
     saveCloseToTray,
     saveTitleBarMode,
     saveGlobalShortcut,

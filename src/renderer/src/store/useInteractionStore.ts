@@ -93,7 +93,9 @@ export const useInteractionStore = defineStore('interaction', () => {
       if (!current || current.status === 'pending') {
         useChatStore().setToolStatus(req.sessionId, req.toolCallId, {
           status: 'running',
-          toolName: req.toolName
+          toolName: req.toolName,
+          // 等待确认的时间不计入执行耗时：从放行时刻开始计时
+          startedAt: Date.now()
         })
       }
     } else {
@@ -121,7 +123,9 @@ export const useInteractionStore = defineStore('interaction', () => {
       if (!current || current.status === 'pending') {
         useChatStore().setToolStatus(req.sessionId, req.toolCallId, {
           status: 'running',
-          toolName: req.toolName
+          toolName: req.toolName,
+          // 等待确认的时间不计入执行耗时：从放行时刻开始计时
+          startedAt: Date.now()
         })
       }
     } else {

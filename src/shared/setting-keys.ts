@@ -21,6 +21,7 @@ export const SETTING_KEYS = {
   autoCompressEnabled: 'autoCompressEnabled',
   autoCompressThreshold: 'autoCompressThreshold',
   welcomeSuggestions: 'welcomeSuggestions',
+  chatDisplayMode: 'chat.displayMode',
 
   // ---- 功能开关 ----
   notificationsEnabled: 'notificationsEnabled',

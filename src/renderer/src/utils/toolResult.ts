@@ -161,7 +161,20 @@ export function summarizeToolArgs(name: string, args: Record<string, unknown>): 
       return arg('query') ? `搜索 "${truncate(arg('query'), 30)}"` : ''
     case 'web_fetch':
       return arg('url') ? `抓取 ${truncate(arg('url'), 40)}` : ''
-    default:
+    default: {
+      // 未知工具（MCP / 技能自带工具）：取参数里最像「目标」的字符串兜底，
+      // 避免简约行只剩一个干巴巴的工具名（如 mcp_call），看不出这一步在干什么。
+      for (const k of ['path', 'file', 'query', 'command', 'url', 'tool', 'name', 'prompt']) {
+        const v = arg(k)
+        if (v) return `${name} · ${truncate(v.replace(/\s+/g, ' '), 40)}`
+      }
+      for (const [k, v] of Object.entries(args ?? {})) {
+        if (k === 'reason') continue
+        if (typeof v === 'string' && v.trim()) {
+          return `${name} · ${truncate(v.replace(/\s+/g, ' '), 40)}`
+        }
+      }
       return ''
+    }
   }
 }

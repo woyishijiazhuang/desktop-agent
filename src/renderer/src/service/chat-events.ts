@@ -21,6 +21,10 @@ export interface ToolStatus {
    * 仅按字节计量的工具（下载）携带；total 为 0（无 Content-Length）时卡片退化为不确定光带。
    */
   progress?: { downloaded: number; total: number }
+  /** 开始执行的时间戳（事件到达时刻）：卡片/工作摘要据此显示「已经跑了多久」。 */
+  startedAt?: number
+  /** 结束时间戳：与 startedAt 一起算出单步耗时（历史消息由 DB 推导，无此字段）。 */
+  endedAt?: number
 }
 
 /** 发送时携带的附件（ChatInput 收集，image 直接作为多模态 block 发送）。 */
@@ -175,7 +179,12 @@ export function applyChatEvent(state: SessionChatState, event: AgentEvent, error
     case 'tool_execution_start':
       // key 级赋值（不整体替换 toolStatus 对象）：Vue 按 key 追踪依赖，
       // 仅使用该 toolCallId 的卡片重渲染，而非整列表一起刷新。
-      state.toolStatus[event.toolCallId] = { status: 'running', toolName: event.toolName }
+      // startedAt 用于「已运行 Ns」计时与单步耗时（pending 阶段被覆盖时由 respondPermission 补齐）。
+      state.toolStatus[event.toolCallId] = {
+        status: 'running',
+        toolName: event.toolName,
+        startedAt: Date.now()
+      }
       break
     case 'tool_execution_update': {
       // 流式输出快照（替换语义，bash 每次推完整累计文本）：写入 stream 供卡片执行中实时展示。
@@ -189,17 +198,22 @@ export function applyChatEvent(state: SessionChatState, event: AgentEvent, error
         toolName: cur?.toolName ?? event.toolName,
         stream: text,
         // 下载进度（download 工具）：跟随最新一次 update，避免残留
-        progress: extractToolProgress(event.partialResult)
+        progress: extractToolProgress(event.partialResult),
+        startedAt: cur?.startedAt
       }
       break
     }
-    case 'tool_execution_end':
+    case 'tool_execution_end': {
+      const cur = state.toolStatus[event.toolCallId]
       state.toolStatus[event.toolCallId] = {
         status: event.isError ? 'error' : 'completed',
         toolName: event.toolName,
-        result: event.result
+        result: event.result,
+        startedAt: cur?.startedAt,
+        endedAt: Date.now()
       }
       break
+    }
     case 'agent_end':
       // 合并权威 transcript 而非全量替换：压缩会话的 transcript 被裁剪（Agent 内存态
       // 只含压缩保留的最近消息），直接替换会让压缩前的旧消息从界面消失。合并后

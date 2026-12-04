@@ -16,7 +16,7 @@ import { useWindowStore } from '@renderer/store/useWindowStore'
 import { mainClient } from '@renderer/utils/main-client'
 import ThemeColorPicker from '../components/ThemeColorPicker.vue'
 import AgentChangeLog from '../components/AgentChangeLog.vue'
-import type { TitleBarMode } from '@main/agent/types'
+import type { ChatDisplayMode, TitleBarMode } from '@main/agent/types'
 import { buildAccelerator, formatAccelerator } from '@shared/accelerator'
 
 const settings = useSettingsStore()
@@ -106,6 +106,20 @@ async function onTitleBarModeChange(mode: TitleBarMode): Promise<void> {
   if (mode === settings.titleBarMode) return
   await settings.saveTitleBarMode(mode)
   message.success(mode === 'native' ? '已切换为原生标题栏' : '已切换为自定义标题栏')
+}
+
+/**
+ * 切换对话展示方式：纯渲染偏好，写库后聊天窗口经广播即时跟随；
+ * 对话输入框右侧也有同款快捷开关。
+ */
+async function onDisplayModeChange(mode: ChatDisplayMode): Promise<void> {
+  if (mode === settings.chatDisplayMode) return
+  await settings.saveChatDisplayMode(mode)
+  message.success(
+    mode === 'compact'
+      ? '已切换为简约展示：过程折叠成一行工作摘要，展开仍可看每一步'
+      : '已切换为详细展示：每一步工具调用都是一张可展开的卡片'
+  )
 }
 
 // ---- 最大轮次 ----
@@ -304,6 +318,19 @@ onMounted(async () => {
           <span class="data-row__hint">未单独设置主题色的工作区使用此颜色</span>
         </div>
         <ThemeColorPicker :model-value="defaultColor" @update:model-value="onDefaultColorChange" />
+      </div>
+      <div class="data-row data-row--gap">
+        <div class="data-row__info">
+          <span class="data-row__label">对话展示</span>
+          <span class="data-row__hint">
+            简约：思考与工具调用折叠成一行「N 步 ·
+            用时」的工作摘要，运行中逐条实时显示、失败自动展开；详细：每次工具调用一张卡片，参数与结果就地查看。对话输入框右侧有同款快捷开关
+          </span>
+        </div>
+        <NRadioGroup :value="settings.chatDisplayMode" @update:value="onDisplayModeChange">
+          <NRadioButton value="compact">简约</NRadioButton>
+          <NRadioButton value="detailed">详细</NRadioButton>
+        </NRadioGroup>
       </div>
       <div class="data-row data-row--gap">
         <div class="data-row__info">

@@ -99,6 +99,8 @@ const SETTING_VALIDATORS: Record<SettingKey, (v: unknown) => boolean> = {
   'workspace.openWindows': (v) => Array.isArray(v) && v.every((x) => typeof x === 'string'),
   /** 欢迎页最近一批 AI 建议（string[]，见 agent/types.ts SETTING_WELCOME_SUGGESTIONS）。 */
   welcomeSuggestions: (v) => Array.isArray(v) && v.every((x) => typeof x === 'string'),
+  /** 对话展示方式：detailed 详细（每步一张卡）/ compact 简约（过程折叠成工作摘要）。 */
+  'chat.displayMode': (v) => v === 'detailed' || v === 'compact',
   /** agent.md 注入系统提示词的上限（字符数，正整数；见 agent/types.ts SETTING_AGENT_MD_INJECTION_CHARS）。 */
   'agent.agentMdInjectionChars': (v) => typeof v === 'number' && Number.isInteger(v) && v > 0,
   /** bash 工具额外环境变量（Record<string, string>，见 agent/types.ts SETTING_AGENT_ENV）。 */

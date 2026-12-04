@@ -23,6 +23,8 @@ import { useCopy } from '@renderer/composables/useCopy'
 import { useStickToBottomPause } from '@renderer/composables/useStickToBottomPause'
 import { tryPrettyJSON, toCodeFence } from '@renderer/utils/codeBlock'
 import { summarizeToolArgs, summarizeToolResult } from '@renderer/utils/toolResult'
+import { formatDuration } from '@renderer/utils/duration'
+import { useNowTicker } from '@renderer/composables/useNowTicker'
 import { extractMessageText } from '@shared/message-text'
 
 /**
@@ -37,6 +39,11 @@ const props = defineProps<{
   toolCall: ToolCall
   status?: ToolStatus
   result?: ToolResultMessage
+  /**
+   * 简约模式下的轻量行：去掉卡片边框/底色，只留「图标 + 人话 + 耗时 + 状态」一行，
+   * 参数与结果仍可在原地展开（二级披露）。详细模式（默认）保持整卡外观。
+   */
+  compact?: boolean
 }>()
 
 const { copy } = useCopy()
@@ -203,6 +210,19 @@ const statusIconColor = computed(() => {
 const spinning = computed(() => !!props.status && props.status.status === 'running')
 
 /**
+ * 耗时：运行中每秒跳（「已运行 12s」），终态固定为总时长（「12.4s」）。
+ * 历史消息没有 startedAt/endedAt（由 DB 结果推导），此时不显示，避免出现假的耗时。
+ */
+const now = useNowTicker(() => props.status?.status === 'running')
+const elapsedText = computed(() => {
+  const s = props.status
+  if (!s?.startedAt) return ''
+  if (s.status === 'running') return formatDuration(Math.max(0, now.value - s.startedAt))
+  if (s.endedAt) return formatDuration(Math.max(0, s.endedAt - s.startedAt))
+  return ''
+})
+
+/**
  * 确定时长进度（bash_output 的 wait_ms）：总时长在工具参数里已知，进度条用本地
  * CSS 动画 0→100% 匀速跑满总时长（不依赖后端逐秒推送，后端每秒推只用于倒计时文字）。
  */
@@ -257,6 +277,19 @@ watch(streamText, () => {
 
 const canExpand = computed(() => hasArgs.value || hasResult.value || isStreaming.value)
 
+/** 简约行里的失败不折叠（failure-first）：出错就地摊开结果，避免把异常藏进一行摘要里。
+ *  immediate：切回会话时已经失败的历史步骤同样展开（不只对"这一刻正在失败"生效）。 */
+watch(
+  () => props.compact && props.status?.status === 'error',
+  (fail) => {
+    if (fail && !expanded.value) {
+      expanded.value = true
+      codeRendered.value = true
+    }
+  },
+  { immediate: true }
+)
+
 function toggleExpand(): void {
   if (canExpand.value) {
     // 切换前解除粘底锁定，避免 vue-stick-to-bottom 把展开高度变化当作流式增长强制滚底而闪烁
@@ -276,7 +309,7 @@ function onCopyResult(): void {
 </script>
 
 <template>
-  <div class="tool-card" :class="{ 'tool-card--running': spinning }">
+  <div class="tool-card" :class="{ 'tool-card--running': spinning, 'tool-card--compact': compact }">
     <div
       class="tool-card__head"
       :class="{
@@ -290,43 +323,63 @@ function onCopyResult(): void {
           <NIcon :color="statusIconColor" :size="15" :class="{ 'tool-card__icon--spin': spinning }">
             <component :is="statusIcon" />
           </NIcon>
-          <span class="tool-card__name">{{ toolCall.name }}</span>
-          <span v-if="reason" class="tool-card__reason">{{ reason }}</span>
+          <!-- 简约行以「AI 说了什么」为主文案，工具名退为极淡后缀；详细卡片仍以工具名为先 -->
+          <template v-if="compact">
+            <span v-if="reason" class="tool-card__reason tool-card__reason--lead">{{
+              reason
+            }}</span>
+            <span class="tool-card__name tool-card__name--dim">{{ toolCall.name }}</span>
+          </template>
+          <template v-else>
+            <span class="tool-card__name">{{ toolCall.name }}</span>
+            <span v-if="reason" class="tool-card__reason">{{ reason }}</span>
+          </template>
         </span>
       </div>
       <span class="tool-card__extra">
-        <span
-          v-if="resultSummary"
-          class="tool-card__summary"
-          :class="`tool-card__summary--${resultSummary.tone}`"
-        >
-          {{ resultSummary.text }}
-        </span>
-        <!-- 文件撤销（write_file / edit_file）终态：已撤销/已作废/不可撤销 → 灰字标签（原因见 title）；
-             可撤销时的入口不在这里，而在消息行的悬停操作条（见 MessageItem 的 row__actions） -->
-        <span
-          v-if="undoItem && !undoItem.undoable"
-          class="tool-card__undo-state"
-          :title="undoStateTitle"
-        >
-          {{ undoStateText }}
-        </span>
-        <!-- 产物文件：直接开右侧预览（写文件后最常见的动作就是看一眼） -->
-        <NButton
-          v-if="previewPath"
-          size="tiny"
-          quaternary
-          type="primary"
-          class="tool-card__preview"
-          @click.stop="previewStore.show(previewPath)"
-        >
-          预览
-        </NButton>
-        <NTag :type="statusType" size="tiny" round>{{ statusLabel }}</NTag>
-        <NIcon v-if="canExpand" class="tool-card__chevron" :size="14" title="展开/收起详情">
-          <ChevronUpOutline v-if="expanded" />
-          <ChevronDownOutline v-else />
-        </NIcon>
+        <template v-if="compact">
+          <span v-if="elapsedText" class="tool-card__elapsed">{{ elapsedText }}</span>
+          <span v-if="status?.status === 'error'" class="tool-card__fail">失败</span>
+          <NIcon v-if="canExpand" class="tool-card__chevron" :size="13" title="展开/收起详情">
+            <ChevronUpOutline v-if="expanded" />
+            <ChevronDownOutline v-else />
+          </NIcon>
+        </template>
+        <template v-else>
+          <span
+            v-if="resultSummary"
+            class="tool-card__summary"
+            :class="`tool-card__summary--${resultSummary.tone}`"
+          >
+            {{ resultSummary.text }}
+          </span>
+          <!-- 文件撤销（write_file / edit_file）终态：已撤销/已作废/不可撤销 → 灰字标签（原因见 title）；
+               可撤销时的入口不在这里，而在消息行的悬停操作条（见 MessageItem 的 row__actions） -->
+          <span
+            v-if="undoItem && !undoItem.undoable"
+            class="tool-card__undo-state"
+            :title="undoStateTitle"
+          >
+            {{ undoStateText }}
+          </span>
+          <!-- 产物文件：直接开右侧预览（写文件后最常见的动作就是看一眼） -->
+          <NButton
+            v-if="previewPath"
+            size="tiny"
+            quaternary
+            type="primary"
+            class="tool-card__preview"
+            @click.stop="previewStore.show(previewPath)"
+          >
+            预览
+          </NButton>
+          <span v-if="elapsedText" class="tool-card__elapsed">{{ elapsedText }}</span>
+          <NTag :type="statusType" size="tiny" round>{{ statusLabel }}</NTag>
+          <NIcon v-if="canExpand" class="tool-card__chevron" :size="14" title="展开/收起详情">
+            <ChevronUpOutline v-if="expanded" />
+            <ChevronDownOutline v-else />
+          </NIcon>
+        </template>
       </span>
       <!-- 确定时长进度：bash_output wait_ms → 本地动画 0→100%；download → 字节进度宽度。
            填充层内扫光位移范围恰为填充宽度（起点 → 进度前缘），ease-out 减速在到达点"停住" -->
@@ -744,5 +797,69 @@ function onCopyResult(): void {
   font-size: 12px;
   color: var(--text-3);
   font-style: italic;
+}
+
+/* ===== 简约模式：轻量行 =====
+ * 由 ActivityGroup 统一包住，这里只负责「一行」的样子：
+ * 去掉卡片边框/底色、收紧内边距；hover 才浮出浅底，展开的详情改用左侧细线 + 轻底，
+ * 这样一屏里连续十几步也不会被一叠方框刷屏（对齐 Claude Code / Cursor 的工具行）。 */
+.tool-card--compact {
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  width: 100%;
+  max-width: 100%;
+  overflow: visible;
+}
+.tool-card--compact .tool-card__head {
+  padding: 2px 6px;
+  border-radius: 6px;
+  min-height: 26px;
+}
+.tool-card--compact .tool-card__head--clickable:hover {
+  background: var(--hover-bg);
+}
+/* 分组头已有活动指示（转圈 + 计时），行内不再叠一层流光 */
+.tool-card--compact.tool-card--running .tool-card__head::before {
+  display: none;
+}
+/* 主文案：AI 的一句话说明；没写 reason 时（老消息）退回工具名，靠 name--dim 兜底显示 */
+.tool-card__reason--lead {
+  flex: 0 1 auto;
+  color: var(--text-2);
+  font-size: 12.5px;
+}
+.tool-card__name--dim {
+  font-weight: 400;
+  font-size: 11px;
+  color: var(--text-3);
+  flex-shrink: 1;
+}
+/* 耗时：等宽数字，运行中每秒变化不抖动 */
+.tool-card__elapsed {
+  flex-shrink: 0;
+  font-size: 11px;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+.tool-card__fail {
+  flex-shrink: 0;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--error);
+}
+.tool-card--compact .tool-card__body {
+  border-top: none;
+  background: var(--bg-soft);
+  border-left: 2px solid var(--border-soft);
+  border-radius: 0 6px 6px 0;
+  margin: 2px 0 2px 8px;
+  padding: 6px 8px;
+}
+/* 折叠态在简约行里必须真的零高（上面两条更高特异性的 padding/margin 会撑出空隙） */
+.tool-card--compact .tool-card__body--collapsed {
+  margin: 0;
+  padding-top: 0;
+  padding-bottom: 0;
 }
 </style>

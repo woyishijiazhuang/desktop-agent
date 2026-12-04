@@ -64,18 +64,25 @@ const darkSurface = computed<GlobalThemeOverrides['common']>(() => {
 })
 
 /**
- * 滚动条：6px overlay、无轨道底色，静止低对比、悬停加深。
- * 与 base.css 的原生规则取同一组透明度，保证代码块内外的滚动条观感一致。
+ * 滚动条：4px overlay、无轨道底色，静止时几乎不可见、悬停加深（对齐 DeepSeek / ChatGPT
+ * 网页端的细条观感）。与 base.css 的原生规则取同一组尺寸与透明度，保证代码块内外的
+ * 滚动条观感一致。
+ * - 轨道内边距收窄（默认上下左右 2/4px）：细条贴边，不再在内容右侧留一条白缝；
+ * - 拇指不设最小宽度，短内容时也不会被撑成粗块。
  */
 const scrollbarOverrides = computed<GlobalThemeOverrides['Scrollbar']>(() => {
   const dark = useThemeStore().isDark
   return {
-    width: '6px',
-    height: '6px',
+    width: '4px',
+    height: '4px',
     borderRadius: '999px',
-    color: dark ? 'rgba(244, 244, 245, 0.16)' : 'rgba(24, 24, 27, 0.18)',
-    colorHover: dark ? 'rgba(244, 244, 245, 0.32)' : 'rgba(24, 24, 27, 0.36)',
-    railColor: 'transparent'
+    color: dark ? 'rgba(244, 244, 245, 0.16)' : 'rgba(24, 24, 27, 0.16)',
+    colorHover: dark ? 'rgba(244, 244, 245, 0.36)' : 'rgba(24, 24, 27, 0.38)',
+    railColor: 'transparent',
+    railInsetVerticalRight: '2px 2px 2px auto',
+    railInsetVerticalLeft: '2px auto 2px 2px',
+    railInsetHorizontalBottom: 'auto 2px 2px 2px',
+    railInsetHorizontalTop: '2px 2px auto 2px'
   }
 })
 

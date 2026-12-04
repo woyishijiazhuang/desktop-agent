@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, provide, ref } from 'vue'
+import { computed, provide, ref, watch } from 'vue'
 import { NTag, NButton, NIcon, useDialog, useMessage } from 'naive-ui'
 import {
   ArrowUndoOutline,
@@ -11,6 +11,7 @@ import {
   RefreshOutline,
   GitBranchOutline,
   HourglassOutline,
+  SyncOutline,
   WarningOutline
 } from '@vicons/ionicons5'
 import MarkdownRender from 'markstream-vue'
@@ -24,6 +25,8 @@ import type {
 } from '@earendil-works/pi-ai'
 import ReasoningBlock from './ReasoningBlock.vue'
 import ToolCallCard from './ToolCallCard.vue'
+import ActivityGroup from './ActivityGroup.vue'
+import type { ProcessItem } from './processTypes'
 import UserImageBlock from './UserImageBlock.vue'
 import UserFileBlock from './UserFileBlock.vue'
 import UserSkillBlock from './UserSkillBlock.vue'
@@ -35,6 +38,9 @@ import { useWindowStore } from '@renderer/store/useWindowStore'
 import type { RevertTarget } from '@renderer/store/useFileHistoryStore'
 import type { FileChangeItem } from '@main/infra/file-history'
 import { useThemeStore } from '@renderer/store/useThemeStore'
+import { useSettingsStore } from '@renderer/store/useSettingsStore'
+import { useNowTicker } from '@renderer/composables/useNowTicker'
+import { formatDuration } from '@renderer/utils/duration'
 import { useCopy } from '@renderer/composables/useCopy'
 import { useStickToBottomPause } from '@renderer/composables/useStickToBottomPause'
 import { tryPrettyJSON, toCodeFence } from '@renderer/utils/codeBlock'
@@ -71,6 +77,7 @@ const previewStore = usePreviewStore()
 const fileHistoryStore = useFileHistoryStore()
 const windowStore = useWindowStore()
 const themeStore = useThemeStore()
+const settingsStore = useSettingsStore()
 const { copy } = useCopy()
 const pauseStick = useStickToBottomPause()
 const toast = useMessage()
@@ -100,32 +107,114 @@ const blocks = computed(() => {
 })
 
 /**
- * 该消息是否正在流式产出思考内容：仅末条消息 + isBusy + 末 block 为 thinking 时为 true。
- * 据此给末条 thinking block 传 live=true（自动展开 + 滚底），其余 thinking 视为终态（收起）。
+ * 渲染单元：两种展示方式共用一套模板，只是切分粒度不同。
+ * - 详细：思考块 / 工具卡 / 正文各自独立（逐块完整披露）；
+ * - 简约：连续的「思考 + 工具调用」聚合成一个工作摘要组（ActivityGroup），正文仍独立。
+ * 正文永远直接展示，不参与折叠（折叠过程、不折叠结果）。
+ * 流式标记（live / streaming）按「末条消息 + isBusy + 该块是最后一块」就地判定，
+ * 不再单独维护 thinkingLive / isStreaming 两个 computed。
  */
-const thinkingLive = computed(() => {
-  if (!props.isLastMessage || !chatStore.isBusy) return false
-  if (isUser.value || isToolResult.value) return false
-  const bs = blocks.value
-  const last = bs[bs.length - 1]
-  return !!last && last.kind === 'thinking'
-})
+type RenderUnit =
+  | { kind: 'text'; key: string; text: string; streaming: boolean }
+  | { kind: 'thinking'; key: string; text: string; live: boolean }
+  | { kind: 'toolCall'; key: string; call: ToolCallBlock }
+  | { kind: 'process'; key: string; items: ProcessItem[]; live: boolean }
 
-/**
- * 该消息是否正在流式产出文本：仅末条消息 + isBusy + 末 block 为 text 时为 true。
- * 据此给末条 text block 传 final=false（流式），其余 final=true（终态稳定渲染）。
- */
-const isStreaming = computed(() => {
-  if (!props.isLastMessage || !chatStore.isBusy) return false
-  if (isUser.value || isToolResult.value) return false
+const displayMode = computed(() => settingsStore.chatDisplayMode)
+const compactMode = computed(() => displayMode.value === 'compact')
+
+const units = computed<RenderUnit[]>(() => {
   const bs = blocks.value
-  const last = bs[bs.length - 1]
-  return !!last && last.kind === 'text'
+  const busy = props.isLastMessage && chatStore.isBusy && !isUser.value && !isToolResult.value
+  const out: RenderUnit[] = []
+
+  if (!compactMode.value) {
+    for (let i = 0; i < bs.length; i++) {
+      const b = bs[i]
+      const atTail = i === bs.length - 1
+      if (b.kind === 'text') {
+        if (b.text)
+          out.push({ kind: 'text', key: `t${i}`, text: b.text, streaming: busy && atTail })
+      } else if (b.kind === 'thinking') {
+        out.push({ kind: 'thinking', key: `k${i}`, text: b.thinking, live: busy && atTail })
+      } else if (b.kind === 'toolCall') {
+        out.push({ kind: 'toolCall', key: `c${b.toolCall.id || i}`, call: b.toolCall })
+      }
+    }
+    return out
+  }
+
+  // 简约：把连续的过程块（思考 / 工具调用）聚合成一组；正文到达即断开分组
+  let group: { items: ProcessItem[]; start: number; end: number } | null = null
+  const flush = (): void => {
+    if (!group) return
+    out.push({
+      kind: 'process',
+      key: `p${group.start}`,
+      items: group.items,
+      live: busy && group.end === bs.length - 1
+    })
+    group = null
+  }
+  for (let i = 0; i < bs.length; i++) {
+    const b = bs[i]
+    if (b.kind === 'text') {
+      flush()
+      if (b.text) {
+        out.push({
+          kind: 'text',
+          key: `t${i}`,
+          text: b.text,
+          streaming: busy && i === bs.length - 1
+        })
+      }
+      continue
+    }
+    const item: ProcessItem =
+      b.kind === 'thinking'
+        ? { kind: 'thinking', text: b.thinking }
+        : { kind: 'tool', call: b.toolCall }
+    if (!group) group = { items: [], start: i, end: i }
+    group.items.push(item)
+    group.end = i
+  }
+  flush()
+  return out
 })
 
 /** user 消息纯文本（排除文件内容块，只含用户输入）。 */
 const userText = computed(() => extractUserText((props.message as { content: unknown }).content))
 
+/**
+ * 末条 assistant 尚无任何内容块（模型正在思考、尚未吐出第一个 block）。
+ * 这段时间界面原本完全空白——简约模式下尤其像「卡住了」，所以给一行带计时的占位。
+ */
+const waitingFirstBlock = computed(() => {
+  if (!props.isLastMessage || !chatStore.isBusy) return false
+  if (isUser.value || isToolResult.value) return false
+  return blocks.value.length === 0
+})
+
+/** 等待计时：优先用本条消息的创建时刻（本轮开始），让秒数在两种占位之间连续，
+ *  而不是从 0 重算。时间戳明显失真（超过 10 分钟）时退回当前时刻。 */
+const waitingSince = ref<number | null>(null)
+watch(
+  () => waitingFirstBlock.value,
+  (on) => {
+    if (!on) {
+      waitingSince.value = null
+      return
+    }
+    const ts = (props.message as { timestamp?: number }).timestamp
+    const now = Date.now()
+    waitingSince.value = typeof ts === 'number' && ts > 0 && now - ts < 600_000 ? ts : now
+  },
+  { immediate: true }
+)
+const waitingNow = useNowTicker(() => waitingSince.value !== null)
+const waitingText = computed(() =>
+  waitingSince.value ? formatDuration(Math.max(0, waitingNow.value - waitingSince.value)) : ''
+)
 /** user 消息中的文件内容块（file_name 标记，渲染为可展开的文件卡片）。 */
 const userFiles = computed<FileTextBlock[]>(() => {
   const content = (props.message as { content: unknown }).content
@@ -541,17 +630,32 @@ provide(chatMessageContextKey, messageId)
             <NIcon :size="16" :color="'var(--warning)'"><WarningOutline /></NIcon>
             <span class="row__truncated-tip__text">{{ truncationNotice }}</span>
           </div>
-          <template v-for="(block, i) in blocks" :key="i">
+          <!-- 首个 block 还没有到达（模型正在思考/排队）：给一个带计时的占位，
+               否则消息区一片空白，最容易被误读成「没在干活」 -->
+          <div v-if="waitingFirstBlock" class="row__waiting">
+            <NIcon :size="14" class="row__waiting-icon"><SyncOutline /></NIcon>
+            <span>正在思考…</span>
+            <span v-if="waitingText" class="row__waiting-time">{{ waitingText }}</span>
+          </div>
+          <template v-for="unit in units" :key="unit.key">
             <ReasoningBlock
-              v-if="block.kind === 'thinking'"
-              :thinking="block.thinking"
-              :live="thinkingLive && i === blocks.length - 1"
+              v-if="unit.kind === 'thinking'"
+              :thinking="unit.text"
+              :live="unit.live"
             />
             <ToolCallCard
-              v-else-if="block.kind === 'toolCall'"
-              :tool-call="block.toolCall"
-              :status="chatStore.toolStatus[block.toolCall.id]"
-              :result="matchedToolResults?.get(block.toolCall.id)"
+              v-else-if="unit.kind === 'toolCall'"
+              :tool-call="unit.call"
+              :status="chatStore.toolStatus[unit.call.id]"
+              :result="matchedToolResults?.get(unit.call.id)"
+            />
+            <!-- 简约模式：一组「思考 + 工具调用」折叠成一条工作条（运行中自动展开、完成自动收起） -->
+            <ActivityGroup
+              v-else-if="unit.kind === 'process'"
+              :items="unit.items"
+              :statuses="chatStore.toolStatus"
+              :results="matchedToolResults"
+              :live="unit.live"
             />
             <!-- 代码块视口提前渲染：viewport-priority 的延迟观察器在窗口可见时正常工作，
                  viewport-priority-options 的提前量（rootMargin/heavyBlockMargin）让重节点
@@ -562,11 +666,11 @@ provide(chatMessageContextKey, messageId)
                  估算误差会让内容整体位移（滚动跳变的根源）。聊天消息量级全量渲染无压力，
                  显式关闭以保证滚动稳定；Monaco 等重节点仍由 viewport-priority 延迟挂载。 -->
             <MarkdownRender
-              v-else-if="block.kind === 'text' && block.text"
+              v-else-if="unit.kind === 'text' && unit.text"
               mode="chat"
               custom-id="chat"
-              :content="block.text"
-              :final="!(isStreaming && i === blocks.length - 1)"
+              :content="unit.text"
+              :final="!unit.streaming"
               code-renderer="monaco"
               :is-dark="themeStore.isDark"
               :node-virtual="false"
@@ -754,6 +858,35 @@ provide(chatMessageContextKey, messageId)
 }
 .row__truncated-tip__text {
   word-break: break-word;
+}
+
+/* 首个 block 到达前的占位（正在思考… + 计时）：让「等模型」这段空白有明确的活动感 */
+.row__waiting {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 3px 6px;
+  font-size: 13px;
+  color: var(--text-2);
+}
+.row__waiting-icon {
+  color: var(--primary);
+  animation: row-waiting-spin 1s linear infinite;
+}
+@keyframes row-waiting-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.row__waiting-time {
+  font-size: 11px;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+@media (prefers-reduced-motion: reduce) {
+  .row__waiting-icon {
+    animation: none;
+  }
 }
 
 /*

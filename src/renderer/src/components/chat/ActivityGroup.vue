@@ -1,0 +1,459 @@
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue'
+import { NIcon } from 'naive-ui'
+import {
+  BulbOutline,
+  CheckmarkCircleOutline,
+  ChevronDownOutline,
+  ChevronUpOutline,
+  CloseCircleOutline,
+  HelpCircleOutline,
+  SyncOutline
+} from '@vicons/ionicons5'
+import type { ToolResultMessage } from '@earendil-works/pi-ai'
+import type { ToolStatus } from '@renderer/store/useChatStore'
+import { summarizeToolArgs } from '@renderer/utils/toolResult'
+import { formatDuration } from '@renderer/utils/duration'
+import { useNowTicker } from '@renderer/composables/useNowTicker'
+import { useStickToBottomPause } from '@renderer/composables/useStickToBottomPause'
+import ToolCallCard from './ToolCallCard.vue'
+import type { ProcessItem } from './processTypes'
+
+/**
+ * 工作摘要组（简约模式的核心）：把一轮里连续的「思考 + 工具调用」收成一条工作条。
+ *
+ * 设计依据（渐进式披露，对齐 Claude Code / Cursor / Trae 的做法）：
+ * - 过程折叠、结果不折叠：正文回答永远直接展示，只有中间步骤进折叠区；
+ * - 折叠态也必须有实时反馈：运行中图标转圈、完成步数递增、当前动作文案、秒级计时、
+ *   底部 2px 流光条 —— 这是「简约但不显得 AI 没干活」的关键；
+ * - 失败不折叠：任一步失败则默认展开并标红，避免把异常藏进摘要里；
+ * - 完成后收成一行「N 步 · 用时 Xs」，展开仍能逐条看到参数与结果（二级披露）。
+ */
+const props = defineProps<{
+  items: ProcessItem[]
+  /** 工具调用 → 执行状态（key 为 toolCallId），来自 chatStore.toolStatus */
+  statuses: Record<string, ToolStatus>
+  /** 工具调用 → 匹配到的 toolResult（展开时展示结果用） */
+  results?: Map<string, ToolResultMessage>
+  /** 该组位于正在流式输出的末条消息：思考行显示「思考中…」 */
+  live?: boolean
+}>()
+
+const pauseStick = useStickToBottomPause()
+
+const toolItems = computed(() =>
+  props.items.filter((i): i is Extract<ProcessItem, { kind: 'tool' }> => i.kind === 'tool')
+)
+const totalSteps = computed(() => toolItems.value.length)
+
+/** 各状态计数：pending 是等用户确认，running 是真正在跑，两者都算「未完成」。 */
+const runningCount = computed(
+  () => toolItems.value.filter((i) => props.statuses[i.call.id]?.status === 'running').length
+)
+const pendingCount = computed(
+  () => toolItems.value.filter((i) => props.statuses[i.call.id]?.status === 'pending').length
+)
+const errorCount = computed(
+  () => toolItems.value.filter((i) => props.statuses[i.call.id]?.status === 'error').length
+)
+/** 有明确终态的步数（完成 / 失败）：标题里的「3/6」。 */
+const settledCount = computed(
+  () =>
+    toolItems.value.filter((i) => {
+      const s = props.statuses[i.call.id]?.status
+      return s === 'completed' || s === 'error'
+    }).length
+)
+
+/** 是否仍在工作（含等待确认）：决定组头的活动指示与默认展开。 */
+const active = computed(() => runningCount.value > 0 || pendingCount.value > 0)
+const hasError = computed(() => errorCount.value > 0)
+
+/** 组内最早开始 / 最晚结束（历史消息无时间戳则为 null，不显示耗时）。 */
+const timeRange = computed<{ from: number; to: number | null } | null>(() => {
+  let from = Number.POSITIVE_INFINITY
+  let to: number | null = null
+  for (const i of toolItems.value) {
+    const s = props.statuses[i.call.id]
+    if (!s?.startedAt) continue
+    from = Math.min(from, s.startedAt)
+    if (s.endedAt && s.endedAt > (to ?? 0)) to = s.endedAt
+  }
+  if (!Number.isFinite(from)) return null
+  return { from, to }
+})
+
+const now = useNowTicker(() => active.value)
+
+/** 总耗时：运行中实时增长，结束后固定。 */
+const durationText = computed(() => {
+  const r = timeRange.value
+  if (!r) return ''
+  const end = r.to ?? (active.value ? now.value : null)
+  if (end === null) return ''
+  return formatDuration(Math.max(0, end - r.from))
+})
+
+/** 当前动作（运行 / 等待确认的最后一步）：让折叠态也能看到「此刻在做什么」。
+ *  前缀（等待确认 / 正在执行）由组头的状态与图标承担，这里只放动作本身。 */
+const currentAction = computed(() => {
+  if (!active.value) return ''
+  const pending = toolItems.value.find((i) => props.statuses[i.call.id]?.status === 'pending')
+  if (pending) return describe(pending.call)
+  for (let i = toolItems.value.length - 1; i >= 0; i--) {
+    const item = toolItems.value[i]
+    if (props.statuses[item.call.id]?.status === 'running') return describe(item.call)
+  }
+  return ''
+})
+
+function describe(call: { name: string; arguments?: Record<string, unknown> }): string {
+  const reason = call.arguments?.reason
+  if (typeof reason === 'string' && reason.trim()) return reason.trim()
+  return summarizeToolArgs(call.name, call.arguments ?? {})
+}
+
+/** 组头文案：运行中报进度，完成后报总量 + 耗时/失败（失败数只在一处出现，不再重复标注）。 */
+const headText = computed(() => {
+  if (pendingCount.value > 0 && runningCount.value === 0) {
+    return `等待确认 · ${pendingCount.value} 步`
+  }
+  if (active.value) {
+    return `正在工作 ${settledCount.value}/${totalSteps.value} 步`
+  }
+  if (hasError.value) {
+    return errorCount.value === totalSteps.value
+      ? `${totalSteps.value} 步失败`
+      : `${totalSteps.value} 步操作 · ${errorCount.value} 步失败`
+  }
+  return `${totalSteps.value} 步操作`
+})
+
+/**
+ * 是否显示组头：只有多步才需要这条工作条作为锚点。
+ * 单步时组头与该行信息完全重复（「等待确认 · 1 步」+ 同一句动作），行内图标与耗时
+ * 已经足够说明状态，因此不再额外加一行。
+ */
+const showHead = computed(() => totalSteps.value > 1)
+
+const headIcon = computed(() => {
+  if (pendingCount.value > 0 && runningCount.value === 0) return HelpCircleOutline
+  if (active.value) return SyncOutline
+  if (hasError.value) return CloseCircleOutline
+  return CheckmarkCircleOutline
+})
+
+const headIconColor = computed(() => {
+  if (pendingCount.value > 0 && runningCount.value === 0) return 'var(--warning)'
+  if (active.value) return 'var(--primary)'
+  if (hasError.value) return 'var(--error)'
+  return 'var(--success)'
+})
+
+const spinning = computed(() => runningCount.value > 0)
+
+/**
+ * 展开状态：运行中自动展开（看得见每一步在动），结束自动收起成一行；
+ * 有失败则结束后仍保持展开（异常不折叠）。用户手动点过后以用户为准。
+ */
+const expanded = ref(false)
+let userToggled = false
+watch(
+  active,
+  (on, prev) => {
+    // immediate 时 prev 为 undefined：新挂载就已运行中的组（流式进行中切回会话）也要展开
+    if (on && !prev) {
+      expanded.value = true
+      userToggled = false
+    } else if (!on && prev) {
+      expanded.value = hasError.value
+      userToggled = false
+    }
+  },
+  { immediate: true }
+)
+watch(
+  hasError,
+  (err) => {
+    // 运行中才失败：保持展开，让人立刻看到哪一步红了
+    if (err && !userToggled) expanded.value = true
+  },
+  { immediate: true }
+)
+
+function toggle(): void {
+  // 切换前解除粘底：展开高度变化不应被当作流式增长而强制滚底
+  pauseStick?.()
+  userToggled = true
+  expanded.value = !expanded.value
+}
+
+/** 思考行的展开集合（同一条消息里可能有多段思考）。 */
+const openThinking = ref<Set<number>>(new Set())
+function toggleThinking(index: number): void {
+  pauseStick?.()
+  const next = new Set(openThinking.value)
+  if (next.has(index)) next.delete(index)
+  else next.add(index)
+  openThinking.value = next
+}
+</script>
+
+<template>
+  <div class="activity" :class="{ 'activity--active': active, 'activity--error': hasError }">
+    <button
+      v-if="showHead"
+      type="button"
+      class="activity__head"
+      :class="{ 'activity__head--clickable': true }"
+      :aria-expanded="expanded"
+      @click="toggle"
+    >
+      <NIcon
+        :size="14"
+        :color="headIconColor"
+        class="activity__icon"
+        :class="{ 'activity__icon--spin': spinning }"
+      >
+        <component :is="headIcon" />
+      </NIcon>
+      <span class="activity__title">{{ headText }}</span>
+      <span v-if="currentAction" class="activity__current">{{ currentAction }}</span>
+      <span v-if="durationText" class="activity__duration">{{ durationText }}</span>
+      <NIcon class="activity__chevron" :size="13">
+        <ChevronUpOutline v-if="expanded" />
+        <ChevronDownOutline v-else />
+      </NIcon>
+    </button>
+
+    <!-- 运行中的不确定进度：2px 流光条，替代整卡闪动（极轻，不抢正文） -->
+    <div v-if="active && showHead" class="activity__bar"><i class="activity__bar-sweep" /></div>
+
+    <div
+      v-show="expanded || !showHead"
+      class="activity__body"
+      :class="{ 'activity__body--flat': !showHead }"
+    >
+      <template v-for="(item, i) in items" :key="i">
+        <div v-if="item.kind === 'thinking'" class="activity__think">
+          <button
+            type="button"
+            class="activity__row activity__row--think"
+            :aria-expanded="openThinking.has(i)"
+            @click="toggleThinking(i)"
+          >
+            <NIcon
+              :size="13"
+              class="activity__think-icon"
+              :class="{ 'activity__icon--spin': live && i === items.length - 1 }"
+            >
+              <SyncOutline v-if="live && i === items.length - 1" />
+              <BulbOutline v-else />
+            </NIcon>
+            <span class="activity__think-label">
+              {{ live && i === items.length - 1 ? '思考中…' : '思考过程' }}
+            </span>
+            <span class="activity__think-meta">{{ item.text.length }} 字</span>
+            <NIcon class="activity__chevron" :size="12">
+              <ChevronUpOutline v-if="openThinking.has(i)" />
+              <ChevronDownOutline v-else />
+            </NIcon>
+          </button>
+          <div v-if="openThinking.has(i)" class="activity__think-body">{{ item.text }}</div>
+        </div>
+        <ToolCallCard
+          v-else-if="item.kind === 'tool'"
+          :tool-call="item.call"
+          :status="statuses[item.call.id]"
+          :result="results?.get(item.call.id)"
+          compact
+        />
+        <!-- 过程里的过渡说明（「我先看一下目录」这类）：属于过程，收在展开区里 -->
+        <div v-else class="activity__note" :title="item.text">{{ item.text }}</div>
+      </template>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.activity {
+  /* 与消息内容等宽；组头一行、展开后逐条 */
+  width: 100%;
+  max-width: var(--msg-max-width);
+  margin: 2px 0;
+}
+/* 组头：一行紧凑的工作条。整行可点（展开/收起） */
+.activity__head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 3px 6px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  font: inherit;
+  text-align: left;
+  color: var(--text-2);
+  cursor: pointer;
+  transition: background 0.12s ease;
+}
+.activity__head:hover {
+  background: var(--hover-bg);
+}
+.activity__icon {
+  flex-shrink: 0;
+}
+.activity__icon--spin {
+  animation: activity-spin 1s linear infinite;
+}
+@keyframes activity-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.activity__title {
+  flex-shrink: 0;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-1);
+  font-variant-numeric: tabular-nums;
+}
+/* 当前动作：运行中不断变化的那一段文字，是「它真的在干活」的直接证据 */
+.activity__current {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--text-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.activity__duration {
+  flex-shrink: 0;
+  font-size: 11px;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+.activity__chevron {
+  flex-shrink: 0;
+  color: var(--text-3);
+}
+/* 运行中的 2px 流光：只在组头下方，不占布局高度 */
+.activity__bar {
+  position: relative;
+  height: 2px;
+  margin: 0 6px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--primary) 10%, transparent);
+}
+.activity__bar-sweep {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    100deg,
+    transparent 0%,
+    color-mix(in srgb, var(--primary) 55%, transparent) 45%,
+    transparent 90%
+  );
+  animation: activity-sweep 1.6s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+@keyframes activity-sweep {
+  0% {
+    transform: translateX(-100%);
+    opacity: 0;
+  }
+  15% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateX(100%);
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .activity__icon--spin,
+  .activity__bar-sweep {
+    animation: none;
+  }
+  .activity__bar-sweep {
+    opacity: 0;
+  }
+}
+/* 展开区：左侧一条细线把「过程」与正文区分开（Claude 的做法），不再套大卡片 */
+.activity__body {
+  margin: 2px 0 2px 13px;
+  padding-left: 6px;
+  border-left: 1px solid var(--border-soft);
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+/* 单步且成功：没有组头可对齐，取消缩进与竖线，直接作为一行工具行呈现 */
+.activity__body--flat {
+  margin: 0;
+  padding-left: 0;
+  border-left: none;
+}
+/* 思考行：与工具行同构，但用弱色、可展开全文 */
+.activity__row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 2px 6px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.12s ease;
+}
+.activity__row:hover {
+  background: var(--hover-bg);
+}
+.activity__think-icon {
+  color: var(--primary);
+  flex-shrink: 0;
+}
+.activity__think-label {
+  flex-shrink: 0;
+  font-size: 12.5px;
+  color: var(--text-2);
+}
+.activity__think-meta {
+  flex: 1;
+  min-width: 0;
+  font-size: 11px;
+  color: var(--text-3);
+}
+.activity__think-body {
+  margin: 2px 0 4px 8px;
+  padding: 8px 10px;
+  border-left: 2px solid var(--primary-soft);
+  border-radius: 0 6px 6px 0;
+  background: var(--bg-soft);
+  max-height: 240px;
+  overflow: auto;
+  font-family: 'SF Mono', 'Fira Code', ui-monospace, monospace;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--text-2);
+  white-space: pre-wrap;
+  word-break: break-word;
+  user-select: text;
+}
+/* 过程里的过渡说明：一行弱色文字，过长省略（悬停看全文），不再占用正文位置 */
+.activity__note {
+  padding: 2px 6px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  user-select: text;
+}
+</style>

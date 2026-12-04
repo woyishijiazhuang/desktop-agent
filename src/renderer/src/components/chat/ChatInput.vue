@@ -19,7 +19,9 @@ import {
   CloseOutline,
   ExtensionPuzzleOutline,
   MicOutline,
-  MicOffOutline
+  MicOffOutline,
+  ListOutline,
+  AlbumsOutline
 } from '@vicons/ionicons5'
 import {
   useChatStore,
@@ -251,6 +253,21 @@ onMounted(() => {
 function onThinkingLevelChange(val: string | null): void {
   if (!isThinkingLevel(val)) return
   void chatStore.selectThinkingLevel(val)
+}
+
+/**
+ * 对话展示方式快捷切换（简约 ⇄ 详细）。
+ * 与设置页「对话展示」是同一项设置：工具条上就地切换，改完立刻生效，不用离开对话。
+ */
+const compactDisplay = computed(() => settings.chatDisplayMode === 'compact')
+async function toggleDisplayMode(): Promise<void> {
+  const next = compactDisplay.value ? 'detailed' : 'compact'
+  await settings.saveChatDisplayMode(next)
+  message.success(
+    next === 'compact'
+      ? '已切换为简约展示：过程折叠成一行工作摘要，展开仍可看每一步'
+      : '已切换为详细展示：每一步工具调用都是一张可展开的卡片'
+  )
 }
 
 // 未选模型时按钮仍可点，点击触发 store 提示（文本保留在输入框，不吞消息）
@@ -530,6 +547,26 @@ function onKeydown(e: KeyboardEvent): void {
             @update:value="onThinkingLevelChange"
           />
         </div>
+        <!-- 展示方式快捷切换：简约（过程折叠成一行工作摘要）/ 详细（每步一张卡） -->
+        <NButton
+          quaternary
+          circle
+          size="small"
+          class="composer__density"
+          :title="
+            compactDisplay
+              ? '当前：简约展示（过程折叠成工作摘要）· 点击切换为详细'
+              : '当前：详细展示（每步一张工具卡）· 点击切换为简约'
+          "
+          @click="toggleDisplayMode"
+        >
+          <template #icon>
+            <NIcon :size="17">
+              <ListOutline v-if="compactDisplay" />
+              <AlbumsOutline v-else />
+            </NIcon>
+          </template>
+        </NButton>
       </div>
       <div class="composer__right">
         <span v-if="charCount !== null" class="composer__count">{{ charCount }}</span>

@@ -15,6 +15,7 @@ export const SETTING_LABELS: Partial<Record<SettingKey, string>> = {
   autoCompressEnabled: '自动压缩上下文',
   autoCompressThreshold: '自动压缩阈值',
   welcomeSuggestions: '欢迎页建议',
+  'chat.displayMode': '对话展示方式',
   notificationsEnabled: '桌面通知',
   'autoUpdate.enabled': '自动更新',
   memoryEnabled: '长期记忆开关',

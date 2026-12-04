@@ -458,6 +458,26 @@ export const SETTING_FIND_SKILL_SOURCE = SETTING_KEYS.findSkillSource
  */
 export const SETTING_WELCOME_SUGGESTIONS = SETTING_KEYS.welcomeSuggestions
 
+/**
+ * 对话展示方式（纯渲染偏好，main 侧不参与逻辑）：
+ * - detailed：详细——每次工具调用一张卡，参数/结果就地展开（排查问题、复盘用）；
+ * - compact：简约——一轮里的思考与工具调用聚合成「工作摘要」，
+ *   运行中逐条实时显示，完成后收成一行「N 步 · 用时 Xs」，展开仍可看到每一步。
+ */
+export type ChatDisplayMode = 'detailed' | 'compact'
+
+/** settings 表中存储的「对话展示方式」key。 */
+export const SETTING_CHAT_DISPLAY_MODE = SETTING_KEYS.chatDisplayMode
+
+/** 默认简约：主流客户端（ChatGPT / Claude / Cursor）的默认形态，过程折叠但保留证据。 */
+export const DEFAULT_CHAT_DISPLAY_MODE: ChatDisplayMode = 'compact'
+
+/** 展示方式展示名（设置页 / 切换按钮文案用）。 */
+export const CHAT_DISPLAY_MODE_LABELS: Record<ChatDisplayMode, string> = {
+  compact: '简约',
+  detailed: '详细'
+}
+
 /** settings 表中存储的「agent.md 注入上限」key（字符数，正整数）。
  * 仅限制注入系统提示词的常驻摘要长度；agent.md 文件本身不受限，完整内容由 Agent 按需 read_file。
  */

@@ -5,12 +5,16 @@ import { ChevronDownOutline } from '@vicons/ionicons5'
 import type { AgentMessage } from '@earendil-works/pi-agent-core'
 import type { ToolResultMessage } from '@earendil-works/pi-ai'
 import MessageItem from './MessageItem.vue'
+import ActivityGroup from './ActivityGroup.vue'
+import WaitingRow from './WaitingRow.vue'
 import CompressDivider from './CompressDivider.vue'
 import WelcomeView from './WelcomeView.vue'
+import { contentToProcessItems, type ProcessItem } from './processTypes'
 import { useStableMessageKeys } from '@renderer/composables/useStableMessageKeys'
 import { provideStickToBottomPause } from '@renderer/composables/useStickToBottomPause'
 import { useChatStore } from '@renderer/store/useChatStore'
 import { useFileHistoryStore } from '@renderer/store/useFileHistoryStore'
+import { useSettingsStore } from '@renderer/store/useSettingsStore'
 import type { RevertTarget } from '@renderer/store/useFileHistoryStore'
 
 const props = defineProps<{
@@ -25,6 +29,7 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ send: [text: string]; regenerate: [] }>()
 const chatStore = useChatStore()
+const settingsStore = useSettingsStore()
 
 // 文件撤销状态：进入会话时拉取该会话的文件变更全量（工具卡片撤销按钮的状态源）；
 // 之后的增量经 agentEvent.onFileChanges 推送合并，跨重启状态仍准确。
@@ -40,6 +45,7 @@ watch(
 const keyed = useStableMessageKeys(() => props.messages)
 
 interface LayoutItem {
+  kind: 'message'
   id: string
   message: AgentMessage
   /** 工具调用 → 匹配到的 toolResult（仅 assistant 消息携带），供 ToolCallCard 合并展示 */
@@ -54,12 +60,33 @@ interface LayoutItem {
 }
 
 /**
+ * 简约模式下的「一轮工作」：把同一次提问里连续的中间步骤（思考 / 工具调用 / 过程说明）
+ * 聚合成一条工作条，而不是每步各占一张卡 / 一行散落。结论（末条 assistant 的正文）
+ * 与产物仍按消息渲染，不参与折叠。
+ */
+interface LayoutTurn {
+  kind: 'turn'
+  id: string
+  items: ProcessItem[]
+  matchedToolResults: Map<string, ToolResultMessage>
+  isCompressBoundary: boolean
+  /** 组内最后一条消息的 DB id（data-mid，搜索定位落在本组时用） */
+  anchorId: number | null
+}
+
+type LayoutRow = LayoutItem | LayoutTurn
+
+/**
  * 把 toolResult 消息合并进对应的工具调用卡片（ChatGPT 风格：一次工具调用 = 一张卡）。
  * 按 toolCallId 匹配；被合并进卡片的 toolResult 不再单独成行。
  * 分页边界可能把 toolCall（前一页）与 toolResult（本页）拆开，此时 toolResult 找不到
  * 调用卡片，仍保留为独立的「孤儿结果卡」兜底展示。
+ *
+ * 简约模式（compact）下再做一次折叠：把「不是本轮结尾、且不产生文件改动/产物」的
+ * assistant 消息收进工作条。这样既不会弄丢产物卡与撤销入口，又让一轮十几步读文件/
+ * 跑命令不再刷屏。
  */
-const layout = computed<LayoutItem[]>(() => {
+const layout = computed<LayoutRow[]>(() => {
   const resultByCall = new Map<string, ToolResultMessage>()
   for (const item of keyed.value) {
     const m = item.message as { role?: string }
@@ -101,6 +128,7 @@ const layout = computed<LayoutItem[]>(() => {
       // 若为无 toolCall 的消息也新建空 Map，所有 assistant 子组件都会因 prop 引用
       // 变化而每帧重渲染。仅在有结果时传递，非末条消息便不再随流式刷新。
       out.push({
+        kind: 'message',
         id: item.id,
         message: item.message,
         matchedToolResults: matched.size > 0 ? matched : undefined,
@@ -110,11 +138,93 @@ const layout = computed<LayoutItem[]>(() => {
       // 结果已并入对应工具卡，跳过独立渲染
       continue
     } else {
-      out.push({ id: item.id, message: item.message, isCompressBoundary: m.id === boundary })
+      out.push({
+        kind: 'message',
+        id: item.id,
+        message: item.message,
+        isCompressBoundary: m.id === boundary
+      })
     }
   }
-  return out
+
+  if (settingsStore.chatDisplayMode !== 'compact') return out
+
+  const rows: LayoutRow[] = []
+  let turn: LayoutTurn | null = null
+  const flush = (): void => {
+    if (!turn) return
+    rows.push(turn)
+    turn = null
+  }
+  for (let i = 0; i < out.length; i++) {
+    const item = out[i]
+    if (isFoldableStep(out, i)) {
+      const m = item.message as { content?: unknown; id?: number }
+      const items = contentToProcessItems(m.content)
+      if (!turn) {
+        turn = {
+          kind: 'turn',
+          id: `turn-${item.id}`,
+          items: [],
+          matchedToolResults: new Map(),
+          isCompressBoundary: false,
+          anchorId: null
+        }
+      }
+      turn.items.push(...items)
+      if (item.matchedToolResults) {
+        for (const [k, v] of item.matchedToolResults) turn.matchedToolResults.set(k, v)
+      }
+      turn.isCompressBoundary = turn.isCompressBoundary || !!item.isCompressBoundary
+      if (m.id !== undefined) turn.anchorId = m.id
+      continue
+    }
+    flush()
+    rows.push(item)
+  }
+  flush()
+  return rows
 })
+
+/**
+ * 某条 assistant 消息能否并入工作条（简约模式的折叠条件）：
+ * - 必须是 assistant，且有过程块（思考 / 工具调用）；
+ * - 不能是本轮的最后一条 assistant（那条承载结论正文、重新生成入口）；
+ * - 不能产生文件改动或产物链接（write_file / edit_file / file:// 文本）——
+ *   产物卡与撤销入口都挂在消息行上，折进组里会丢入口；
+ * - 与前一行之间不能隔着 user 消息（由 flush 逻辑保证连续性）。
+ */
+function isFoldableStep(list: LayoutItem[], index: number): boolean {
+  const item = list[index]
+  const m = item.message as { role?: string; content?: unknown }
+  if (m.role !== 'assistant') return false
+  if (!Array.isArray(m.content)) return false
+  const blocks = m.content as { type?: string; name?: string; text?: string }[]
+  const hasProcess = blocks.some((b) => b.type === 'thinking' || b.type === 'toolCall')
+  if (!hasProcess) return false
+  if (
+    blocks.some(
+      (b) =>
+        b.type === 'toolCall' &&
+        (b.name === 'write_file' || b.name === 'edit_file' || b.name === 'multi_edit')
+    )
+  ) {
+    return false
+  }
+  if (
+    blocks.some(
+      (b) => b.type === 'text' && typeof b.text === 'string' && b.text.includes('file://')
+    )
+  )
+    return false
+  // 本轮结尾判定：其后到下一个 user 之间没有 assistant → 是结尾，不折叠
+  for (let j = index + 1; j < list.length; j++) {
+    const role = (list[j].message as { role?: string }).role
+    if (role === 'user') break
+    if (role === 'assistant') return true
+  }
+  return false
+}
 
 /**
  * 消息级「回退到此处」目标（仅 user 消息）：按消息时间戳换算该条之后最早的 applied 记录，
@@ -125,6 +235,7 @@ const revertTargets = computed<Map<string, RevertTarget>>(() => {
   const sid = props.sessionId
   if (!sid) return map
   for (const item of layout.value) {
+    if (item.kind !== 'message') continue
     const m = item.message as { role?: string; timestamp?: number }
     if (m.role !== 'user') continue
     const target = fileHistoryStore.resolveRevertTarget(sid, m.timestamp)
@@ -133,15 +244,36 @@ const revertTargets = computed<Map<string, RevertTarget>>(() => {
   return map
 })
 
-/** 已压缩消息条数（id <= compressLastIndex 的已落库消息；乐观/流式中消息无 id 不计）。 */
-const compressedCount = computed(() => {
-  const boundary = props.compressLastIndex
-  if (boundary == null) return 0
-  return props.messages.filter((m) => {
-    const id = (m as { id?: number }).id
-    return id !== undefined && id <= boundary
-  }).length
+/**
+ * 「等模型」占位行是否显示：正在生成，且最后一行还是用户的提问——说明 assistant 消息
+ * 尚未进入列表（第一个 block 没到）。消息一旦出现，MessageItem 内部的占位接手。
+ */
+const showWaitingRow = computed(() => {
+  if (!props.isBusy) return false
+  const rows = layout.value
+  const last = rows[rows.length - 1]
+  if (!last || last.kind !== 'message') return false
+  return (last.message as { role?: string }).role === 'user'
 })
+
+/** 本轮的起点（最后一条 user 消息的时间戳）：等待占位的计时从这里算，跨占位切换不重头。 */
+const waitingSince = computed<number | null>(() => {
+  for (let i = props.messages.length - 1; i >= 0; i--) {
+    const m = props.messages[i] as { role?: string; timestamp?: number }
+    if (m.role === 'user') return typeof m.timestamp === 'number' ? m.timestamp : null
+  }
+  return null
+})
+
+/** 已压缩消息条数（id <= compressLastIndex 的已落库消息；乐观/流式中消息无 id 不计）。 */ const compressedCount =
+  computed(() => {
+    const boundary = props.compressLastIndex
+    if (boundary == null) return 0
+    return props.messages.filter((m) => {
+      const id = (m as { id?: number }).id
+      return id !== undefined && id <= boundary
+    }).length
+  })
 
 /* ===== 手写精简「粘底」滚动 =====
  * 规则：仅当「用户处于近底部」时才跟随内容增长滚到底；用户一上滚即解除跟随，此后
@@ -540,16 +672,27 @@ watch(
     if (!scroll) return
     // 目标消息若是被并入工具调用卡片的 toolResult（layout 不单独成行，DOM 无对应
     // .row[data-mid]），退化为锚定到包含它的助手消息行再滚动 + 高亮。
+    // 简约模式下该助手消息可能被折进工作条，再退化到工作条的 anchorId。
     let anchorId = targetId
     const host = layout.value.find((it) => {
-      const m = it.message as { role?: string }
-      if (m.role !== 'assistant' || !it.matchedToolResults) return false
-      for (const res of it.matchedToolResults.values()) {
+      const matched =
+        it.kind === 'turn'
+          ? it.matchedToolResults
+          : (it.matchedToolResults as Map<string, ToolResultMessage> | undefined)
+      if (!matched) return false
+      if (it.kind === 'message' && (it.message as { role?: string }).role !== 'assistant')
+        return false
+      for (const res of matched.values()) {
         if ((res as { id?: number }).id === targetId) return true
       }
       return false
     })
-    if (host) anchorId = (host.message as { id?: number }).id ?? targetId
+    if (host) {
+      anchorId =
+        host.kind === 'turn'
+          ? (host.anchorId ?? targetId)
+          : ((host.message as { id?: number }).id ?? targetId)
+    }
     const row = scroll.querySelector<HTMLElement>(`.row[data-mid="${anchorId}"]`)
     if (row) {
       const scrollRect = scroll.getBoundingClientRect()
@@ -595,7 +738,17 @@ watch(
               </span>
             </div>
             <template v-for="(item, i) in layout" :key="item.id">
+              <!-- 简约模式：一轮里的中间步骤聚合成一条工作条（结论与产物仍按消息渲染） -->
+              <ActivityGroup
+                v-if="item.kind === 'turn'"
+                :items="item.items"
+                :statuses="chatStore.toolStatus"
+                :results="item.matchedToolResults"
+                :data-mid="item.anchorId ?? undefined"
+                class="message-list__turn"
+              />
               <MessageItem
+                v-else
                 :message="item.message"
                 :matched-tool-results="item.matchedToolResults"
                 :is-last-message="i === layout.length - 1"
@@ -609,6 +762,8 @@ watch(
                 :summary="compressSummary ?? null"
               />
             </template>
+            <!-- 生成中但 assistant 消息还没出现：给一行带计时的活动指示，别让消息区空着 -->
+            <WaitingRow :active="showWaitingRow" :since="waitingSince" />
           </div>
         </NScrollbar>
       </div>
@@ -681,6 +836,10 @@ watch(
   /* 左右 16px 对称内边距：NScrollbar 的滚动条轨道是绝对定位悬浮叠加（不占布局），
    * 右侧留白保证轨道不会压住右对齐的用户头像；左留白保持对称 */
   padding: 24px 16px;
+}
+/* 简约模式的工作条：与消息行取同一段垂直呼吸（.row 用 padding-bottom 26px） */
+.message-list__turn {
+  padding-bottom: 20px;
 }
 
 /* 历史分页哨兵：默认零高，加载时显示提示文案 */

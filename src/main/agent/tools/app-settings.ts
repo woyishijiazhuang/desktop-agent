@@ -18,6 +18,7 @@ import {
   SETTING_MESSAGE_SEARCH_ENABLED,
   SETTING_AUTO_COMPRESS_ENABLED,
   SETTING_AUTO_COMPRESS_THRESHOLD,
+  SETTING_CHAT_DISPLAY_MODE,
   SETTING_FIND_SKILL_SOURCE,
   SETTING_ENABLED_TOOLS,
   SETTING_WELCOME_SUGGESTIONS,
@@ -213,6 +214,15 @@ const WRITABLE: WritableSetting[] = [
     max: 600,
     description: '等待用户确认的最长秒数，0 表示一直等待。',
     check: (v) => (typeof v === 'number' && v >= 0 && v <= 600 ? null : '必须是 0~600 的数字')
+  },
+  {
+    key: SETTING_CHAT_DISPLAY_MODE,
+    label: '对话展示方式',
+    kind: 'plain',
+    type: 'compact | detailed',
+    values: ['compact', 'detailed'],
+    description:
+      'compact 简约：思考与工具调用折叠成一行「N 步 · 用时」的工作摘要；detailed 详细：每一步一张可展开的卡片。用户嫌过程太吵就用 compact，要排查过程就用 detailed。'
   }
 ]
 
