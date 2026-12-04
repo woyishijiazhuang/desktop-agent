@@ -26,12 +26,13 @@ export function createModelConfigsApi(db: DatabaseSync): ModelConfigsApi {
       const id = crypto.randomUUID()
       db.prepare(
         `INSERT INTO model_configs
-          (id, display_name, source, preset_provider, api_format, base_url,
+          (id, provider_id, display_name, source, preset_provider, api_format, base_url,
            model_id, context_window, max_tokens, multimodal, reasoning,
            pricing, api_key_encrypted)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       ).run(
         id,
+        params.providerId ?? null,
         params.displayName,
         params.source,
         params.presetProvider ?? null,
@@ -55,7 +56,7 @@ export function createModelConfigsApi(db: DatabaseSync): ModelConfigsApi {
     listModelConfigs(): ModelConfig[] {
       const rows = db
         .prepare(
-          `SELECT id, display_name, source, preset_provider, api_format, base_url,
+          `SELECT id, provider_id, display_name, source, preset_provider, api_format, base_url,
                   model_id, context_window, max_tokens, multimodal, reasoning,
                   pricing, created_at, updated_at
            FROM model_configs ORDER BY created_at ASC`
@@ -85,6 +86,10 @@ export function createModelConfigsApi(db: DatabaseSync): ModelConfigsApi {
     updateModelConfig(id: string, params: UpdateModelConfigParams): ModelConfig {
       const sets: string[] = []
       const values: (string | number | null | Uint8Array)[] = []
+      if (params.providerId !== undefined) {
+        sets.push('provider_id = ?')
+        values.push(params.providerId)
+      }
       if (params.displayName !== undefined) {
         sets.push('display_name = ?')
         values.push(params.displayName)

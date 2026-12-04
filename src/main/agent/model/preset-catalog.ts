@@ -149,8 +149,20 @@ export async function fetchPresetModelsOnline(
   if (!provider || models.length === 0) throw new Error('未知服务商')
   const api = models[0].api as ApiFormat
   const baseUrl = provider.baseUrl || models[0].baseUrl
-  // Anthropic baseUrl 是根地址（https://api.anthropic.com），模型列表在 /v1/models；
-  // OpenAI 兼容端点的 baseUrl 一般已含 /v1，直接拼 /models。
+  return fetchModelsAtEndpoint({ baseUrl, apiFormat: api, apiKey })
+}
+
+/**
+ * 按 endpoint（baseUrl + 协议）拉取 /models，供自定义服务商与「预置服务商覆盖了 baseUrl」
+ * 两种场景复用。Anthropic 根地址拼 /v1/models，OpenAI 兼容端点（通常已含 /v1）拼 /models。
+ */
+export async function fetchModelsAtEndpoint(input: {
+  baseUrl: string
+  apiFormat: ApiFormat
+  apiKey: string
+}): Promise<PresetModelInfo[]> {
+  const { baseUrl, apiFormat: api, apiKey } = input
+  if (!baseUrl.trim()) throw new Error('该服务商未配置 API 地址')
   const isAnthropic = api === 'anthropic-messages'
   const url = `${baseUrl.replace(/\/+$/, '')}${isAnthropic ? '/v1/models?limit=1000' : '/models'}`
   const res = await fetch(url, {

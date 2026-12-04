@@ -36,13 +36,17 @@ export interface ModelPricing {
 }
 
 /**
- * 模型配置实体：每行 = 用户添加的一个模型 endpoint。
+ * 模型配置实体：每行 = 一个模型（endpoint + model）。
  * - source='preset' 时 presetProvider 为 builtin provider id，baseUrl 可选覆盖。
  * - source='custom' 时 baseUrl 必填，presetProvider 为 null。
- * - apiKeyEncrypted 为 safeStorage 加密后的 BLOB，null 表示未配置 key。
+ * - apiKeyEncrypted 仅作迁移前的旧形态保留；新配置的 key 存在 model_providers（按服务商共享）。
+ * - providerId 指向 model_providers；行的 id 同时是 pi-ai 的 provider id，保持不变，
+ *   因此 sessions.model / usage_logs.provider / 历史消息都不受分层改造影响。
  */
 export interface ModelConfig {
   id: string
+  /** 所属服务商（model_providers.id）；迁移前的旧行可能为 null。 */
+  providerId: string | null
   displayName: string
   source: ModelConfigSource
   presetProvider: string | null
@@ -63,6 +67,8 @@ export interface ModelConfig {
 }
 
 export interface CreateModelConfigParams {
+  /** 所属服务商（新链路必填；旧单模型链路可空）。 */
+  providerId?: string | null
   displayName: string
   source: ModelConfigSource
   presetProvider?: string | null
@@ -79,6 +85,7 @@ export interface CreateModelConfigParams {
 }
 
 export interface UpdateModelConfigParams {
+  providerId?: string | null
   displayName?: string
   source?: ModelConfigSource
   presetProvider?: string | null
@@ -98,6 +105,7 @@ export interface UpdateModelConfigParams {
 /** 数据库行类型（内部）：model_configs 表 */
 export interface ModelConfigRow {
   id: string
+  provider_id: string | null
   display_name: string
   source: string
   preset_provider: string | null
@@ -110,6 +118,55 @@ export interface ModelConfigRow {
   reasoning: number
   /** pricing 列：JSON 字符串或 null */
   pricing: string | null
+  api_key_encrypted: Uint8Array | null
+  created_at: number
+  updated_at: number
+}
+
+// ==================== 服务商（模型分组的父实体） ====================
+
+/**
+ * 服务商：一个 endpoint 的公共配置（Key / 地址 / 协议），下挂多个模型。
+ * 同一份 Key 只存一处：改 Key、换地址、换代理都只影响一行。
+ */
+export interface ModelProvider {
+  id: string
+  name: string
+  source: ModelConfigSource
+  presetProvider: string | null
+  apiFormat: ApiFormat
+  baseUrl: string | null
+  /** safeStorage 加密后的 Key（null = 未配置）。列表查询不读此列。 */
+  apiKeyEncrypted: Uint8Array | null
+  createdAt: number
+  updatedAt: number
+}
+
+export interface CreateModelProviderParams {
+  name: string
+  source: ModelConfigSource
+  presetProvider?: string | null
+  apiFormat: ApiFormat
+  baseUrl?: string | null
+  apiKeyEncrypted?: Uint8Array | null
+}
+
+export interface UpdateModelProviderParams {
+  name?: string
+  source?: ModelConfigSource
+  presetProvider?: string | null
+  apiFormat?: ApiFormat
+  baseUrl?: string | null
+  apiKeyEncrypted?: Uint8Array | null
+}
+
+export interface ModelProviderRow {
+  id: string
+  name: string
+  source: string
+  preset_provider: string | null
+  api_format: string
+  base_url: string | null
   api_key_encrypted: Uint8Array | null
   created_at: number
   updated_at: number

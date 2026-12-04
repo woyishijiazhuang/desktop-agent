@@ -9,6 +9,8 @@ import type {
   ModelConfig,
   ModelConfigRow,
   ModelConfigSource,
+  ModelProvider,
+  ModelProviderRow,
   ModelPricing,
   Session,
   SessionRow,
@@ -81,6 +83,7 @@ export function toMessage(row: MessageRow): Message {
 export function toModelConfig(row: ModelConfigRow, omitKey = false): ModelConfig {
   return {
     id: row.id,
+    providerId: row.provider_id ?? null,
     displayName: row.display_name,
     source: row.source as ModelConfigSource,
     presetProvider: row.preset_provider,
@@ -101,6 +104,21 @@ export function toModelConfig(row: ModelConfigRow, omitKey = false): ModelConfig
 /** DB 行 → 对象（布尔列 / JSON 列还原）。 */
 export function toMcpServer(row: McpServerRow): McpServerRow {
   return { ...row, enabled: Boolean(row.enabled), builtin: Boolean(row.builtin) }
+}
+
+/** DB 行 → 服务商对象（脱敏时丢弃密文列）。 */
+export function toModelProvider(row: ModelProviderRow, omitKey = false): ModelProvider {
+  return {
+    id: row.id,
+    name: row.name,
+    source: row.source as ModelConfigSource,
+    presetProvider: row.preset_provider,
+    apiFormat: row.api_format as ApiFormat,
+    baseUrl: row.base_url,
+    apiKeyEncrypted: omitKey ? null : row.api_key_encrypted,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at
+  }
 }
 
 /** 本地时区的 YYYY-MM-DD 键（用量按天分组 / 补 0 用）。 */

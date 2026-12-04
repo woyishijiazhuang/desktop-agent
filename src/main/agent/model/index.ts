@@ -8,12 +8,26 @@ import type { ApiFormat, ModelConfigSource, ModelPricing, ModelPeakPeriod } from
 export type { ApiFormat, ModelConfigSource, ModelPricing, ModelPeakPeriod }
 
 export { getDecryptedApiKey, setConfigApiKey, clearConfigApiKey } from './crypto'
+export { getDecryptedProviderApiKey, setProviderApiKey, clearProviderApiKey } from './crypto'
 
 export type { PresetProviderInfo, PresetModelInfo, PresetModelCost } from './preset-catalog'
-export { listPresetProviders, listPresetModels, fetchPresetModelsOnline } from './preset-catalog'
+export {
+  listPresetProviders,
+  listPresetModels,
+  fetchPresetModelsOnline,
+  fetchModelsAtEndpoint
+} from './preset-catalog'
 
-export type { ModelConfigSummary, CreateModelConfigInput, UpdateModelConfigInput } from './mappers'
-export { toSummary, toCreateParams, toUpdateParams } from './mappers'
+export type {
+  ModelConfigSummary,
+  CreateModelConfigInput,
+  UpdateModelConfigInput,
+  ModelProviderSummary,
+  CreateModelProviderInput,
+  UpdateModelProviderInput,
+  ProviderModelInput
+} from './mappers'
+export { toSummary, toCreateParams, toUpdateParams, toProviderSummary } from './mappers'
 
 export {
   buildModel,

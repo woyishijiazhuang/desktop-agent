@@ -65,8 +65,21 @@ export function initSchema(db: DatabaseSync): void {
       FOREIGN KEY (session_id) REFERENCES sessions(id) ON DELETE CASCADE
     ) STRICT;
 
+    CREATE TABLE IF NOT EXISTS model_providers (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      source TEXT NOT NULL CHECK(source IN ('preset','custom')),
+      preset_provider TEXT,
+      api_format TEXT NOT NULL CHECK(api_format IN ('openai-completions','anthropic-messages')),
+      base_url TEXT,
+      api_key_encrypted BLOB,
+      created_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000),
+      updated_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000)
+    ) STRICT;
+
     CREATE TABLE IF NOT EXISTS model_configs (
       id TEXT PRIMARY KEY,
+      provider_id TEXT,
       display_name TEXT NOT NULL,
       source TEXT NOT NULL CHECK(source IN ('preset','custom')),
       preset_provider TEXT,
@@ -311,6 +324,11 @@ export function initSchema(db: DatabaseSync): void {
   if (!configCols.includes('pricing')) {
     db.exec('ALTER TABLE model_configs ADD COLUMN pricing TEXT')
   }
+  // 轻量列补齐：服务商父表上线后，老库 model_configs 补 provider_id（数据回填见 database/index.ts）。
+  if (!configCols.includes('provider_id')) {
+    db.exec('ALTER TABLE model_configs ADD COLUMN provider_id TEXT')
+  }
+  db.exec('CREATE INDEX IF NOT EXISTS idx_model_configs_provider ON model_configs(provider_id)')
 
   // 轻量列补齐：老库 sessions 无 resolved_system_prompt 列时补列（可空列，保留既有会话）。
   const sessionCols = (

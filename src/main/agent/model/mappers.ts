@@ -4,6 +4,7 @@ import type {
   ModelConfig,
   ModelConfigSource,
   ModelPricing,
+  ModelProvider,
   UpdateModelConfigParams
 } from '../../database'
 
@@ -12,6 +13,8 @@ import type {
  */
 export interface ModelConfigSummary {
   id: string
+  /** 所属服务商（列表分组 / 编辑时判断是否由服务商托管连接配置）。 */
+  providerId: string | null
   displayName: string
   source: ModelConfigSource
   presetProvider: string | null
@@ -34,6 +37,8 @@ export interface ModelConfigSummary {
  * 创建模型配置的输入（renderer → main）。apiKey 单独传，不混在 config 字段里。
  */
 export interface CreateModelConfigInput {
+  /** 所属服务商；服务商详情页内添加模型时必填。 */
+  providerId?: string | null
   displayName: string
   source: ModelConfigSource
   presetProvider?: string | null
@@ -71,6 +76,7 @@ export interface UpdateModelConfigInput {
 export function toSummary(config: ModelConfig): ModelConfigSummary {
   return {
     id: config.id,
+    providerId: config.providerId,
     displayName: config.displayName,
     source: config.source,
     presetProvider: config.presetProvider,
@@ -90,6 +96,7 @@ export function toSummary(config: ModelConfig): ModelConfigSummary {
 
 export function toCreateParams(input: CreateModelConfigInput): CreateModelConfigParams {
   return {
+    providerId: input.providerId ?? null,
     displayName: input.displayName,
     source: input.source,
     presetProvider: input.presetProvider ?? null,
@@ -123,4 +130,70 @@ export function toUpdateParams(input: UpdateModelConfigInput): UpdateModelConfig
   if (input.reasoning !== undefined) params.reasoning = input.reasoning
   if (input.pricing !== undefined) params.pricing = input.pricing
   return params
+}
+
+// ==================== 服务商 ====================
+
+/** 脱敏的服务商（不含加密 Key）。modelCount 由服务层按模型列表统计。 */
+export interface ModelProviderSummary {
+  id: string
+  name: string
+  source: ModelConfigSource
+  presetProvider: string | null
+  apiFormat: ApiFormat
+  baseUrl: string | null
+  hasApiKey: boolean
+  modelCount: number
+  createdAt: number
+  updatedAt: number
+}
+
+/** 创建服务商（renderer → main）。apiKey 单独传，不进 config 字段。 */
+export interface CreateModelProviderInput {
+  name: string
+  source: ModelConfigSource
+  presetProvider?: string | null
+  apiFormat: ApiFormat
+  baseUrl?: string | null
+  apiKey?: string
+}
+
+/** 更新服务商。apiKey: string=覆盖，null=清除，undefined=不动。 */
+export interface UpdateModelProviderInput {
+  name?: string
+  source?: ModelConfigSource
+  presetProvider?: string | null
+  apiFormat?: ApiFormat
+  baseUrl?: string | null
+  apiKey?: string | null
+}
+
+/** 批量加入服务商的模型（连接配置继承服务商，只填模型自身参数）。 */
+export interface ProviderModelInput {
+  modelId: string
+  displayName: string
+  contextWindow: number
+  maxTokens: number
+  multimodal: boolean
+  reasoning: boolean
+  pricing?: ModelPricing | null
+}
+
+export function toProviderSummary(
+  provider: ModelProvider,
+  modelCount: number,
+  hasApiKey: boolean
+): ModelProviderSummary {
+  return {
+    id: provider.id,
+    name: provider.name,
+    source: provider.source,
+    presetProvider: provider.presetProvider,
+    apiFormat: provider.apiFormat,
+    baseUrl: provider.baseUrl,
+    hasApiKey,
+    modelCount,
+    createdAt: provider.createdAt,
+    updatedAt: provider.updatedAt
+  }
 }

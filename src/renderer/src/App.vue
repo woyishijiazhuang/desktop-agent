@@ -4,7 +4,7 @@
 // 主题：useThemeStore 驱动 .dark 类（base.css/markstream 据此翻转），并联动
 // NConfigProvider :theme=darkTheme 使 Naive UI 组件整体深色。
 import { onMounted, onUnmounted } from 'vue'
-import { NConfigProvider, NMessageProvider, NDialogProvider } from 'naive-ui'
+import { NConfigProvider, NMessageProvider, NDialogProvider, zhCN, dateZhCN } from 'naive-ui'
 import { useRouter } from 'vue-router'
 import { useSessionStore } from './store/useSessionStore'
 import { useNaiveTheme } from './composables/useNaiveTheme'
@@ -31,7 +31,12 @@ onUnmounted(() => window.removeEventListener(TRAY_ACTION_EVENT, onTrayAction))
 </script>
 
 <template>
-  <NConfigProvider :theme="theme" :theme-overrides="themeOverrides">
+  <NConfigProvider
+    :theme="theme"
+    :theme-overrides="themeOverrides"
+    :locale="zhCN"
+    :date-locale="dateZhCN"
+  >
     <NMessageProvider>
       <NDialogProvider>
         <ToastBridge />

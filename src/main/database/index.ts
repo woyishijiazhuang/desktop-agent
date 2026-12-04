@@ -10,6 +10,7 @@ import { createSessionsApi } from './sessions'
 import { createMessagesApi } from './messages'
 import { createMemoriesApi } from './memory'
 import { createModelConfigsApi } from './model-configs'
+import { createModelProvidersApi } from './model-providers'
 import { createMcpServersApi } from './mcp-servers'
 import { createUsageApi } from './usage'
 import { createSettingsApi } from './settings'
@@ -87,6 +88,102 @@ export { resolveDefaultWorkdir }
   }
 }
 
+// ==================== 服务商分层迁移 ====================
+// 旧模型配置一行 = 一个 endpoint + 一个模型（Key 每行一份）。新增 model_providers 后，
+// 把「同 source / 同预置服务商 / 同 baseUrl / 同协议」的旧行归到同一个服务商，Key 上收。
+// 只回填 provider_id，不改行 id —— ModelKey / sessions.model / usage_logs.provider 全部保持不变。
+// 幂等：只处理 provider_id IS NULL 的行；行内旧 Key 保留作读取兜底（getDecryptedApiKey 先父后子）。
+{
+  const pending = raw
+    .prepare(
+      `SELECT id, display_name, source, preset_provider, api_format, base_url,
+              api_key_encrypted, created_at
+       FROM model_configs WHERE provider_id IS NULL ORDER BY created_at ASC`
+    )
+    .all() as unknown as {
+    id: string
+    display_name: string
+    source: string
+    preset_provider: string | null
+    api_format: string
+    base_url: string | null
+    api_key_encrypted: Uint8Array | null
+    created_at: number
+  }[]
+
+  if (pending.length > 0) {
+    const groupKey = (c: {
+      source: string
+      preset_provider: string | null
+      base_url: string | null
+      api_format: string
+    }): string => `${c.source}|${c.preset_provider ?? ''}|${c.base_url ?? ''}|${c.api_format}`
+
+    const existing = raw
+      .prepare(
+        `SELECT id, source, preset_provider, api_format, base_url, api_key_encrypted
+         FROM model_providers`
+      )
+      .all() as unknown as {
+      id: string
+      source: string
+      preset_provider: string | null
+      api_format: string
+      base_url: string | null
+      api_key_encrypted: Uint8Array | null
+    }[]
+    const byGroup = new Map(existing.map((p) => [groupKey(p), p]))
+
+    const insertProvider = raw.prepare(
+      `INSERT INTO model_providers
+        (id, name, source, preset_provider, api_format, base_url, api_key_encrypted, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    )
+    const setKey = raw.prepare(
+      'UPDATE model_providers SET api_key_encrypted = ?, updated_at = ? WHERE id = ?'
+    )
+    const bindConfig = raw.prepare('UPDATE model_configs SET provider_id = ? WHERE id = ?')
+
+    for (const c of pending) {
+      const group = groupKey(c)
+      let provider = byGroup.get(group)
+      if (!provider) {
+        const id = crypto.randomUUID()
+        insertProvider.run(
+          id,
+          c.display_name,
+          c.source,
+          c.preset_provider,
+          c.api_format,
+          c.base_url,
+          c.api_key_encrypted,
+          c.created_at,
+          c.created_at
+        )
+        provider = {
+          id,
+          source: c.source,
+          preset_provider: c.preset_provider,
+          api_format: c.api_format,
+          base_url: c.base_url,
+          api_key_encrypted: c.api_key_encrypted
+        }
+        byGroup.set(group, provider)
+      } else if (!provider.api_key_encrypted && c.api_key_encrypted) {
+        // 同组里只有部分行存了 Key：把第一份补到服务商上
+        setKey.run(c.api_key_encrypted, Date.now(), provider.id)
+        provider.api_key_encrypted = c.api_key_encrypted
+      }
+      bindConfig.run(provider.id, c.id)
+    }
+
+    log.info('模型配置已迁移到服务商分层', {
+      configs: pending.length,
+      providers: byGroup.size
+    })
+  }
+}
+
 // ==================== 内置提示词版本 ====================
 // 内置系统提示的固定段落由代码拼装，但会话会把首次拼装结果固化成快照（保前缀缓存）。
 // 段落变更后老会话不会自动感知，因此用版本号触发一次性失效：版本不一致就清空快照，
@@ -132,6 +229,7 @@ export const db = {
   ...messages,
   ...createMemoriesApi(raw),
   ...createModelConfigsApi(raw),
+  ...createModelProvidersApi(raw),
   ...createMcpServersApi(raw),
   ...createUsageApi(raw),
   ...createSettingsApi(raw),

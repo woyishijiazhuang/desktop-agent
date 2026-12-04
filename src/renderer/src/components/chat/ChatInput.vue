@@ -81,17 +81,39 @@ const modelValue = computed(() =>
   chatStore.currentModelKey ? formatModelKey(chatStore.currentModelKey) : null
 )
 
-/** 全部已配置模型作为选项（value = ModelKey JSON 字符串，multimodal 供下拉标签渲染）。 */
-const modelOptions = computed(() =>
-  modelConfigs.configs.map((c) => ({
-    label: c.displayName,
-    value: formatModelKey({ provider: c.id, id: c.modelId }),
-    multimodal: c.multimodal
-  }))
-)
+/** 全部已配置模型作为选项（按服务商分组；value = ModelKey JSON 字符串，multimodal 供下拉标签渲染）。 */
+const modelOptions = computed(() => {
+  const groups = new Map<string, SelectOption[]>()
+  // 先按服务商顺序建组，保证下拉顺序稳定（与设置页服务商顺序一致）
+  for (const p of modelConfigs.providers) groups.set(p.id, [])
+  const orphans: SelectOption[] = []
+  for (const c of modelConfigs.configs) {
+    const option = {
+      label: c.displayName,
+      value: formatModelKey({ provider: c.id, id: c.modelId }),
+      multimodal: c.multimodal
+    } satisfies SelectOption
+    const bucket = c.providerId ? groups.get(c.providerId) : undefined
+    if (bucket) bucket.push(option)
+    else orphans.push(option)
+  }
+  const result: SelectOption[] = []
+  for (const p of modelConfigs.providers) {
+    const children = groups.get(p.id) ?? []
+    if (children.length > 0) {
+      result.push({ type: 'group', key: p.id, label: p.name, children })
+    }
+  }
+  if (orphans.length > 0) {
+    result.push({ type: 'group', key: '__other__', label: '其他模型', children: orphans })
+  }
+  return result
+})
 
 /** 下拉选项渲染：模型名 + 多模态标签（切换时可直观判断该模型是否支持图片）。 */
 function renderModelLabel(option: SelectOption): VNodeChild {
+  // 分组标题不做模型标签修饰
+  if (option.type === 'group') return option.label as string
   return h('span', { class: 'model-option' }, [
     h('span', { class: 'model-option__name' }, option.label as string),
     option.multimodal
