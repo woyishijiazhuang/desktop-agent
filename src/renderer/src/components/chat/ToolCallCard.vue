@@ -246,8 +246,20 @@ const fillStyle = computed((): Record<string, string> | undefined => {
   return undefined
 })
 
-/** 详情默认折叠（仅保留头部意图 + 结果摘要），点击头部展开「参数 / 结果」。 */
+/**
+ * 详情折叠状态（唯一真源，规则见下）：
+ * - 默认收起：收起态头部已有「意图 + 结果摘要」，一眼能扫完一轮做了什么；
+ * - 运行中有实时输出 → 自动展开，让用户看见命令在吐字；该步结束 → 自动收回（除非用户动过）；
+ * - 失败 → 就地展开（failure-first），异常不藏进一行摘要；
+ * - 用户点过头部 → 以用户为准，此后自动规则不再干预；
+ * - 切换「简约 / 详细」→ 全部回到默认态。这是「有的展开有的收起」的根治点：
+ *   以前只有吐过输出的那几步会展开、结束后也不收回，于是同一轮里展开/收起混在一起。
+ */
 const expanded = ref(false)
+/** 用户手动点过：自动展开/收起让位（直到切换展示模式）。 */
+const userToggled = ref(false)
+/** 本次展开是流式输出自动触发的：结束时可自动收回。 */
+const autoExpanded = ref(false)
 /** 代码是否已渲染过：首次展开前不渲染代码块（懒渲染），
   避免折叠时仍做 JSON 序列化 + 代码块挂载；渲染后保留在 DOM。 */
 const codeRendered = ref(false)
@@ -266,8 +278,10 @@ const isStreaming = computed(() => !!streamText.value)
  *  不在底部时 stick 已为 false，展开不会把视口拉回底部）。 */
 watch(streamText, () => {
   if (!streamText.value) return
-  if (!expanded.value) {
+  // 用户手动收起过就别再自动弹开（以用户为准），仅首次自动展开
+  if (!expanded.value && !userToggled.value) {
     expanded.value = true
+    autoExpanded.value = true
     codeRendered.value = true
   }
   void nextTick(() => {
@@ -277,23 +291,57 @@ watch(streamText, () => {
 
 const canExpand = computed(() => hasArgs.value || hasResult.value || isStreaming.value)
 
-/** 简约行里的失败不折叠（failure-first）：出错就地摊开结果，避免把异常藏进一行摘要里。
- *  immediate：切回会话时已经失败的历史步骤同样展开（不只对"这一刻正在失败"生效）。 */
+/** 状态流转：失败摊开；运行结束收回自动展开的详情。 */
 watch(
-  () => props.compact && props.status?.status === 'error',
-  (fail) => {
-    if (fail && !expanded.value) {
-      expanded.value = true
-      codeRendered.value = true
+  () => props.status?.status,
+  (s, prev) => {
+    if (s === prev) return
+    if (s === 'error') {
+      // 失败就地摊开（历史消息里已失败的步骤同样如此）：异常不藏进一行摘要里
+      if (!expanded.value) {
+        expanded.value = true
+        autoExpanded.value = false
+        codeRendered.value = true
+      }
+      return
+    }
+    // 运行结束（完成）：只收回「自动展开」的那次；用户自己点开的不动
+    if (autoExpanded.value && !userToggled.value) {
+      expanded.value = false
+      autoExpanded.value = false
     }
   },
   { immediate: true }
+)
+
+/** 可展开内容消失（如流式输出结束且没有结果）：同步收起，避免箭头与内容状态不一致。
+ *  用户手动展开的例外：内容稍后才补齐（结果消息晚一拍到达），不要把他点开的卡片关掉。 */
+watch(canExpand, (ok) => {
+  if (!ok && !userToggled.value) {
+    expanded.value = false
+    autoExpanded.value = false
+  }
+})
+
+/** 切换「简约 / 详细」：两种视角共享同一套默认态（失败展开、运行中带输出展开，其余收起），
+ *  否则切换后会出现「一半卡片开着、一半关着」的无规律观感。 */
+watch(
+  () => props.compact,
+  () => {
+    userToggled.value = false
+    autoExpanded.value = false
+    const open = props.status?.status === 'error' || isStreaming.value
+    expanded.value = open
+    if (open) codeRendered.value = true
+  }
 )
 
 function toggleExpand(): void {
   if (canExpand.value) {
     // 切换前解除粘底锁定，避免 vue-stick-to-bottom 把展开高度变化当作流式增长强制滚底而闪烁
     pauseStick?.()
+    userToggled.value = true
+    autoExpanded.value = false
     expanded.value = !expanded.value
     if (expanded.value) codeRendered.value = true
   }

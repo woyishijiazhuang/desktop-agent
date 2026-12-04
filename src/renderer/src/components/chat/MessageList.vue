@@ -250,10 +250,11 @@ const outlineItems = computed<OutlineItem[]>(() => {
 })
 
 /**
- * 显示条件：至少 3 个提问（1~2 条时导航是噪音，点击范围还不如直接滚）
- * 且消息区确实超过一屏（短会话不需要定位）。
+ * 显示条件：只要会话里已经有提问、且消息区确实超过一屏就出现——
+ * 它同时是「读到第几段」的滚动位置指示，提问只有一条（长回答）时也有定位价值
+ * （点一下即回到自己的提问）。正文区不足一屏的短会话不占右边缘。
  */
-const outlineVisible = computed(() => outlineItems.value.length >= 3 && scrollOverflows.value)
+const outlineVisible = computed(() => outlineItems.value.length >= 1 && scrollOverflows.value)
 
 /**
  * 消息级「回退到此处」目标（仅 user 消息）：按消息时间戳换算该条之后最早的 applied 记录，
@@ -469,8 +470,8 @@ function openSettleWindow(el: HTMLElement, anchor: { mid: number; offset: number
 function onContentResize(): void {
   const el = scrollRef.value
   if (!el) return
-  // 溢出量超过约 1/4 屏才算「长会话」：提问导航只在需要定位时出现
-  scrollOverflows.value = el.scrollHeight - el.clientHeight > 240
+  // 溢出量超过约 1/6 屏才算「长会话」：提问导航只在需要定位时出现
+  scrollOverflows.value = el.scrollHeight - el.clientHeight > 160
   updateOutlineActive()
   if (stick) {
     el.scrollTop = el.scrollHeight

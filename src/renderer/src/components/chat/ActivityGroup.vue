@@ -234,7 +234,12 @@ function toggleThinking(index: number): void {
       class="activity__body"
       :class="{ 'activity__body--flat': !showHead }"
     >
-      <template v-for="(item, i) in items" :key="i">
+      <!-- key 用工具调用 id（不是数组下标）：思考块从空到有字时会被 contentToProcessItems 补进来，
+         下标会整体后移，用下标做 key 会让「上一张工具卡的展开状态」落到另一张卡上 -->
+      <template
+        v-for="(item, i) in items"
+        :key="item.kind === 'tool' && item.call.id ? item.call.id : `x${i}`"
+      >
         <div v-if="item.kind === 'thinking'" class="activity__think">
           <button
             type="button"

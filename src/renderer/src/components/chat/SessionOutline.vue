@@ -48,8 +48,8 @@ watch(
 
 function onJump(mid: number): void {
   emit('jump', mid)
-  // 收起态下点完就还原窄条（悬停展开是临时的）
-  if (collapsed.value) hovering.value = false
+  // 不在这里收起预览：鼠标通常还在卡片上，收起会让面板在指针下消失、连点第二下还要重新悬停。
+  // 离开卡片（mouseleave）自然恢复窄条。
 }
 
 onBeforeUnmount(() => {
@@ -64,21 +64,30 @@ onBeforeUnmount(() => {
     @mouseenter="hovering = true"
     @mouseleave="hovering = false"
   >
-    <!-- 收起态：竖向刻度（一个提问 = 一道刻度），当前项加粗高亮。
-         比"细线 + 滑块"更能说明「这里有几段对话、现在读第几段」，也更容易命中 -->
+    <!-- 收起态：竖向刻度（一个提问 = 一道刻度），当前项加长加粗并高亮。
+         比"细线 + 滑块"更能说明「这里有几段对话、现在读第几段」，也更容易命中；
+         单条刻度也带 title，鼠标扫过就能看到问题摘要，不必先展开面板 -->
     <button
       v-if="collapsed"
       type="button"
       class="outline__strip"
-      title="展开提问导航"
+      :title="`提问导航 · ${items.length} 条（点击固定展开）`"
       @click="toggleCollapsed"
     >
-      <span class="outline__strip-rail">
+      <span
+        class="outline__strip-rail"
+        :style="
+          items.length < 3
+            ? { justifyContent: 'center', gap: '8px' }
+            : { justifyContent: 'space-between', gap: '2px' }
+        "
+      >
         <span
-          v-for="it in items"
+          v-for="(it, i) in items"
           :key="it.mid"
           class="outline__tick"
           :class="{ 'outline__tick--active': it.mid === activeMid }"
+          :title="`${i + 1}. ${it.text}`"
         />
       </span>
     </button>
@@ -260,28 +269,32 @@ onBeforeUnmount(() => {
   color: var(--text-1);
 }
 
-/* ===== 收起态：14px 命中区，视觉上是一列章节刻度 ===== */
+/* ===== 收起态：18px 命中区，视觉上是一列章节刻度 ===== */
 .outline__strip {
   position: relative;
-  width: 14px;
+  width: 18px;
   padding: 0;
   border: none;
+  border-radius: 999px;
   background: transparent;
   cursor: pointer;
   display: flex;
   justify-content: center;
+  /* 悬停给一层极淡的底，说明「这里可以点/可以悬停」——纯刻度在深色主题下太容易被当成渲染噪点 */
+  transition: background 0.15s ease;
+}
+.outline__strip:hover {
+  background: color-mix(in srgb, var(--text-3) 9%, transparent);
 }
 .outline__strip-rail {
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
   align-items: center;
-  gap: 2px;
   height: min(26vh, 176px);
   max-height: 100%;
 }
 .outline__tick {
-  width: 6px;
+  width: 8px;
   height: 2px;
   flex-shrink: 0;
   border-radius: 1px;
@@ -292,11 +305,11 @@ onBeforeUnmount(() => {
     background 0.15s ease;
 }
 .outline__strip:hover .outline__tick {
-  background: color-mix(in srgb, var(--text-3) 78%, transparent);
+  background: color-mix(in srgb, var(--text-3) 80%, transparent);
 }
 .outline__tick--active,
 .outline__strip:hover .outline__tick--active {
-  width: 12px;
+  width: 14px;
   height: 3px;
   background: var(--primary);
 }
