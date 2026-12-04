@@ -316,6 +316,18 @@ export const SETTING_DEFAULT_THINKING_LEVEL = 'defaultThinkingLevel'
 /** settings 表中存储的「关闭窗口时最小化到托盘」key（默认关闭：关窗即退出/关闭）。 */
 export const SETTING_CLOSE_TO_TRAY = 'window.closeToTray'
 
+/** 全局快捷键：是否启用（默认启用，用户可在设置中关闭）。 */
+export const SETTING_GLOBAL_SHORTCUT_ENABLED = 'shortcut.enabled'
+/** 全局快捷键：呼出/隐藏主窗口的组合键（Electron Accelerator 字符串）。 */
+export const SETTING_GLOBAL_SHORTCUT_ACCELERATOR = 'shortcut.accelerator'
+/**
+ * 默认全局快捷键：Ctrl/⌘ + Shift + Space。
+ * 避开常见冲突：⌘Space/Option+Space（macOS 聚焦搜索、输入法）、Ctrl+Space（中文输入法切换）、
+ * Ctrl+Shift+Space 在主流 IDE 中仅作编辑器内补全提示，不占用系统级。
+ */
+export const DEFAULT_GLOBAL_SHORTCUT_ACCELERATOR = 'CommandOrControl+Shift+Space'
+export const DEFAULT_GLOBAL_SHORTCUT_ENABLED = true
+
 /** 标题栏模式：native = 平台原生（macOS 红绿灯 / Windows·Linux 系统标题栏）；custom = 自绘标题栏。 */
 export type TitleBarMode = 'custom' | 'native'
 /** settings 表中存储的「标题栏模式」key（默认 native：优先使用当前平台的原生窗口栏）。 */

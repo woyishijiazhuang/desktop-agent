@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import {
   NCard,
   NSwitch,
@@ -16,6 +16,7 @@ import { useWindowStore } from '@renderer/store/useWindowStore'
 import { mainClient } from '@renderer/utils/main-client'
 import ThemeColorPicker from '../components/ThemeColorPicker.vue'
 import type { TitleBarMode } from '@main/agent/types'
+import { buildAccelerator, formatAccelerator } from '@shared/accelerator'
 
 const settings = useSettingsStore()
 const theme = useThemeStore()
@@ -161,6 +162,80 @@ async function onThresholdBlur(): Promise<void> {
   if (v === settings.autoCompressThreshold) return
   await settings.saveAutoCompressThreshold(v)
   message.success('压缩阈值已更新')
+}
+
+// ---- 全局快捷键 ----
+
+const isMac = computed(() => navigator.userAgent.includes('Mac'))
+
+/** 录制状态：点击组合键按钮后捕获下一次按下（Esc 取消）。 */
+const recordingShortcut = ref(false)
+
+function formatShortcut(accelerator: string): string {
+  return formatAccelerator(accelerator, isMac.value)
+}
+
+function stopRecordShortcut(): void {
+  recordingShortcut.value = false
+  window.removeEventListener('keydown', onRecordKey, true)
+}
+
+/** 捕获按键组合 → 规范化 → 保存并让主进程重新注册。 */
+async function onRecordKey(e: KeyboardEvent): Promise<void> {
+  e.preventDefault()
+  e.stopPropagation()
+  // Esc 退出录制（不带修饰键的 Esc 本身不作为快捷键）
+  if (e.key === 'Escape' && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey) {
+    stopRecordShortcut()
+    return
+  }
+  const accelerator = buildAccelerator(
+    {
+      key: e.key,
+      metaKey: e.metaKey,
+      ctrlKey: e.ctrlKey,
+      altKey: e.altKey,
+      shiftKey: e.shiftKey
+    },
+    isMac.value
+  )
+  // 只按下修饰键：继续等待主键
+  if (!accelerator) return
+  stopRecordShortcut()
+  try {
+    const status = await settings.saveGlobalShortcut(true, accelerator)
+    if (status.registered) {
+      message.success(`快捷键已设为 ${formatShortcut(status.accelerator)}`)
+    } else {
+      message.warning(status.error ?? '该组合已被占用，请换一个')
+    }
+  } catch (err) {
+    message.error(err instanceof Error ? err.message : String(err))
+  }
+}
+
+function startRecordShortcut(): void {
+  if (recordingShortcut.value) return
+  recordingShortcut.value = true
+  window.addEventListener('keydown', onRecordKey, true)
+}
+
+onUnmounted(stopRecordShortcut)
+
+/** 开关全局快捷键（关闭后释放系统按键占用）。 */
+async function onShortcutToggle(value: boolean): Promise<void> {
+  try {
+    const status = await settings.saveGlobalShortcut(value, settings.globalShortcutAccelerator)
+    if (!value) {
+      message.success('已关闭全局快捷键')
+    } else if (status.registered) {
+      message.success(`已开启：${formatShortcut(status.accelerator)} 呼出窗口`)
+    } else {
+      message.warning(status.error ?? '快捷键注册失败，请换一个组合')
+    }
+  } catch (err) {
+    message.error(err instanceof Error ? err.message : String(err))
+  }
 }
 
 // ---- 外观（主题） ----
@@ -345,6 +420,49 @@ onMounted(async () => {
         >
           <template #suffix>%</template>
         </NInputNumber>
+      </div>
+    </NCard>
+
+    <NCard size="small" class="settings-card">
+      <template #header>
+        <span>全局快捷键</span>
+      </template>
+      <p class="settings-card__desc">
+        在任何应用中按下组合键即可呼出主窗口，窗口已在前台时再次按下则隐藏。按键可在下方重新录制，也可整体关闭。
+      </p>
+      <div class="data-row">
+        <div class="data-row__info">
+          <span class="data-row__label">启用</span>
+          <span class="data-row__hint">关闭后不占用任何系统级按键</span>
+        </div>
+        <NSwitch :value="settings.globalShortcutEnabled" @update:value="onShortcutToggle" />
+      </div>
+      <div class="data-row data-row--gap">
+        <div class="data-row__info">
+          <span class="data-row__label">呼出快捷键</span>
+          <span class="data-row__hint">
+            <template v-if="!settings.globalShortcutEnabled">已关闭</template>
+            <template v-else-if="settings.globalShortcutRegistered">
+              已生效，点击右侧按钮可重新录制
+            </template>
+            <template v-else>
+              {{ settings.globalShortcutError || '未生效，请重新录制一个组合' }}
+            </template>
+          </span>
+        </div>
+        <NButton
+          size="small"
+          tertiary
+          :type="recordingShortcut ? 'primary' : 'default'"
+          :disabled="!settings.globalShortcutEnabled"
+          @click="startRecordShortcut"
+        >
+          {{
+            recordingShortcut
+              ? '请按下组合键…（Esc 取消）'
+              : formatShortcut(settings.globalShortcutAccelerator)
+          }}
+        </NButton>
       </div>
     </NCard>
   </div>

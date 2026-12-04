@@ -14,6 +14,7 @@ import {
 import { applyStoredThemeMode } from './services/theme-service'
 import { createTray } from './infra/tray-service'
 import { createAppMenu } from './infra/app-menu-service'
+import { applyGlobalShortcut, disposeGlobalShortcut } from './infra/global-shortcut'
 import { initAutoUpdateService } from './services/update-service'
 import { registerVoiceAssetScheme, installVoiceAssetProtocol } from './infra/asset-protocol'
 import icon from '../../resources/icon.png?asset'
@@ -90,6 +91,14 @@ app.whenReady().then(async () => {
   )
   createTray()
   createAppMenu()
+  // 全局快捷键：按设置注册（默认 Ctrl/⌘+Shift+Space），注册失败仅告警，不影响启动
+  const shortcutStatus = applyGlobalShortcut()
+  log.info('全局快捷键状态', {
+    enabled: shortcutStatus.enabled,
+    accelerator: shortcutStatus.accelerator,
+    registered: shortcutStatus.registered,
+    error: shortcutStatus.error
+  })
   // 自动更新：注册 electron-updater 事件；打包版开启时做启动延迟检查 + 周期兜底
   initAutoUpdateService()
   // 兜底清理孤儿附件（软删会话已到期/清空后残留的附件目录）
@@ -127,6 +136,8 @@ app.on('before-quit', () => {
   log.info('应用退出')
   // 放行窗口 close（托盘「退出」/ Cmd+Q）：否则关闭到托盘设置会拦截真实退出
   markQuitting()
+  // 释放全局快捷键的系统级占用
+  disposeGlobalShortcut()
   // 回收全部持久化 shell 与后台命令进程，避免孤儿进程
   bashSessionManager.disposeAll()
   // 终止全部 MCP server 进程树（stdio 子进程及其 npx/node 子孙），避免孤儿进程。

@@ -10,6 +10,7 @@ import type {
   VoiceRegion,
   VoiceLanguage
 } from '@main/agent/types'
+import type { GlobalShortcutStatus } from '@main/infra/global-shortcut'
 import {
   SETTING_DEFAULT_SYSTEM_PROMPT,
   SETTING_DEFAULT_THINKING_LEVEL,
@@ -23,6 +24,10 @@ import {
   SETTING_AUTO_COMPRESS_THRESHOLD,
   SETTING_CLOSE_TO_TRAY,
   SETTING_TITLE_BAR_MODE,
+  SETTING_GLOBAL_SHORTCUT_ENABLED,
+  SETTING_GLOBAL_SHORTCUT_ACCELERATOR,
+  DEFAULT_GLOBAL_SHORTCUT_ACCELERATOR,
+  DEFAULT_GLOBAL_SHORTCUT_ENABLED,
   SETTING_AGENT_ENV,
   SETTING_PERMISSION_AUTO_APPROVE,
   SETTING_PERMISSION_TIMEOUT_SEC,
@@ -134,6 +139,14 @@ export const useSettingsStore = defineStore('settings', () => {
   const voiceToolPhrases = ref(DEFAULT_VOICE_TOOL_PHRASES)
   /** 关闭窗口时最小化到托盘（默认关闭：关窗即退出/关闭窗口）。 */
   const closeToTray = ref(false)
+  /** 全局快捷键：是否启用（默认开启，可在设置中关闭）。 */
+  const globalShortcutEnabled = ref(DEFAULT_GLOBAL_SHORTCUT_ENABLED)
+  /** 全局快捷键：呼出/隐藏主窗口的组合键（Electron Accelerator）。 */
+  const globalShortcutAccelerator = ref(DEFAULT_GLOBAL_SHORTCUT_ACCELERATOR)
+  /** 组合键当前是否真的注册成功（被系统/其他应用占用时为 false）。 */
+  const globalShortcutRegistered = ref(false)
+  /** 未生效原因。 */
+  const globalShortcutError = ref<string | null>(null)
   /** 标题栏模式（默认 native：优先当前平台原生窗口栏）。 */
   const titleBarMode = ref<TitleBarMode>('native')
   /** bash 工具额外环境变量（KEY=VALUE；优先级高于应用自身与自动抓取的 shell 环境）。 */
@@ -144,7 +157,7 @@ export const useSettingsStore = defineStore('settings', () => {
    * 注：IPC 客户端包装会擦除方法的泛型参数，故 getSetting 返回 unknown，需手动断言。
    */
   async function loadSettings(): Promise<void> {
-    const [settings, toolList, webSearchConfig, findSkillConfig, skills, voiceConfig] =
+    const [settings, toolList, webSearchConfig, findSkillConfig, skills, voiceConfig, shortcut] =
       await Promise.all([
         mainClient.db.getSettings([
           SETTING_DEFAULT_SYSTEM_PROMPT,
@@ -158,6 +171,8 @@ export const useSettingsStore = defineStore('settings', () => {
           SETTING_AUTO_COMPRESS_THRESHOLD,
           SETTING_CLOSE_TO_TRAY,
           SETTING_TITLE_BAR_MODE,
+          SETTING_GLOBAL_SHORTCUT_ENABLED,
+          SETTING_GLOBAL_SHORTCUT_ACCELERATOR,
           SETTING_AGENT_ENV,
           SETTING_PERMISSION_AUTO_APPROVE,
           SETTING_PERMISSION_TIMEOUT_SEC,
@@ -171,7 +186,8 @@ export const useSettingsStore = defineStore('settings', () => {
         mainClient.agent.getWebSearchConfig(),
         mainClient.agent.getFindSkillConfig(),
         mainClient.agent.listInstalledSkills(),
-        mainClient.voice.getConfig()
+        mainClient.voice.getConfig(),
+        mainClient.app.getGlobalShortcut()
       ])
     tools.value = toolList
     installedSkills.value = skills
@@ -247,6 +263,12 @@ export const useSettingsStore = defineStore('settings', () => {
     closeToTray.value = (settings[SETTING_CLOSE_TO_TRAY] as boolean | undefined) ?? false
     const mode = settings[SETTING_TITLE_BAR_MODE] as TitleBarMode | undefined
     titleBarMode.value = mode === 'custom' || mode === 'native' ? mode : 'native'
+    globalShortcutEnabled.value =
+      (settings[SETTING_GLOBAL_SHORTCUT_ENABLED] as boolean | undefined) ??
+      DEFAULT_GLOBAL_SHORTCUT_ENABLED
+    globalShortcutAccelerator.value = shortcut?.accelerator ?? DEFAULT_GLOBAL_SHORTCUT_ACCELERATOR
+    globalShortcutRegistered.value = shortcut?.registered ?? false
+    globalShortcutError.value = shortcut?.error ?? null
     agentEnv.value = (settings[SETTING_AGENT_ENV] as Record<string, string> | undefined) ?? {}
   }
 
@@ -495,6 +517,31 @@ export const useSettingsStore = defineStore('settings', () => {
   }
 
   /**
+   * 保存全局快捷键（开关 + 组合键）并让主进程立即重新注册。
+   * 返回注册状态：被系统/其他应用占用时 registered=false + error，设置页据此提示换一个组合。
+   */
+  async function saveGlobalShortcut(
+    enabled: boolean,
+    accelerator: string
+  ): Promise<GlobalShortcutStatus> {
+    const status = await mainClient.app.setGlobalShortcut(enabled, accelerator)
+    globalShortcutEnabled.value = status.enabled
+    globalShortcutAccelerator.value = status.accelerator
+    globalShortcutRegistered.value = status.registered
+    globalShortcutError.value = status.error ?? null
+    return status
+  }
+
+  /** 重新拉取快捷键生效状态（其他窗口改动后同步）。 */
+  async function refreshGlobalShortcutStatus(): Promise<void> {
+    const status = await mainClient.app.getGlobalShortcut()
+    globalShortcutEnabled.value = status.enabled
+    globalShortcutAccelerator.value = status.accelerator
+    globalShortcutRegistered.value = status.registered
+    globalShortcutError.value = status.error ?? null
+  }
+
+  /**
    * 保存 bash 工具额外环境变量（KEY=VALUE）。
    * 无需驱逐 Agent：bash 每次执行实时读 settings，改后下一轮命令立即生效。
    */
@@ -539,6 +586,15 @@ export const useSettingsStore = defineStore('settings', () => {
         break
       case SETTING_CLOSE_TO_TRAY:
         closeToTray.value = value as boolean
+        break
+      case SETTING_GLOBAL_SHORTCUT_ENABLED:
+        globalShortcutEnabled.value = (value as boolean) ?? DEFAULT_GLOBAL_SHORTCUT_ENABLED
+        void refreshGlobalShortcutStatus()
+        break
+      case SETTING_GLOBAL_SHORTCUT_ACCELERATOR:
+        globalShortcutAccelerator.value =
+          (value as string | undefined) ?? DEFAULT_GLOBAL_SHORTCUT_ACCELERATOR
+        void refreshGlobalShortcutStatus()
         break
       case SETTING_TITLE_BAR_MODE:
         titleBarMode.value = (value as TitleBarMode) ?? 'native'
@@ -671,6 +727,10 @@ export const useSettingsStore = defineStore('settings', () => {
     autoCompressThreshold,
     notificationsEnabled,
     closeToTray,
+    globalShortcutEnabled,
+    globalShortcutAccelerator,
+    globalShortcutRegistered,
+    globalShortcutError,
     titleBarMode,
     agentEnv,
     permissionAutoApprove,
@@ -718,6 +778,8 @@ export const useSettingsStore = defineStore('settings', () => {
     saveAutoCompressThreshold,
     saveCloseToTray,
     saveTitleBarMode,
+    saveGlobalShortcut,
+    refreshGlobalShortcutStatus,
     saveAgentEnv,
     handleSettingChanged,
     saveToolEnabled,

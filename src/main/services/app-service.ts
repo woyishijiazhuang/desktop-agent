@@ -3,8 +3,20 @@ import { IpcService } from 'electron-ipc-service'
 import { dirname, join } from 'node:path'
 import { mkdir } from 'node:fs/promises'
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { normalizeAccelerator } from '@shared/accelerator'
 import { getLogFilePath, clearLogFile, createLogger } from '../utils/log'
 import { fileUrlToPath } from '../utils/file-url'
+import { db } from '../database'
+import { rendererClient } from '../infra/render-client'
+import {
+  applyGlobalShortcut,
+  getGlobalShortcutStatus,
+  type GlobalShortcutStatus
+} from '../infra/global-shortcut'
+import {
+  SETTING_GLOBAL_SHORTCUT_ACCELERATOR,
+  SETTING_GLOBAL_SHORTCUT_ENABLED
+} from '../agent/types'
 
 const log = createLogger('appService')
 
@@ -136,6 +148,39 @@ export class AppService extends IpcService {
   clearLogs(): boolean {
     log.info('清空日志文件')
     return clearLogFile()
+  }
+
+  // ==================== 全局快捷键 ====================
+
+  /** 当前全局快捷键配置与生效状态。 */
+  getGlobalShortcut(): GlobalShortcutStatus {
+    return getGlobalShortcutStatus()
+  }
+
+  /**
+   * 保存并立即应用全局快捷键。
+   * 组合键非法直接抛错；注册失败（被系统/其他应用占用）不修改已保存值之外的任何状态，
+   * 通过返回值的 registered=false + error 告知前端，由用户换一个组合。
+   */
+  setGlobalShortcut(enabled: boolean, accelerator: string): GlobalShortcutStatus {
+    const normalized = normalizeAccelerator(accelerator)
+    if (!normalized) {
+      throw new Error('快捷键格式无效：需要至少一个修饰键（Ctrl/⌘、Alt、Shift）加一个按键')
+    }
+    db.setSetting(SETTING_GLOBAL_SHORTCUT_ENABLED, enabled)
+    db.setSetting(SETTING_GLOBAL_SHORTCUT_ACCELERATOR, normalized)
+    const status = applyGlobalShortcut()
+    // 多窗口同步：设置窗口保存后，各工作区窗口的设置 store 同步刷新
+    rendererClient.settingsSync.settingChanged({
+      key: SETTING_GLOBAL_SHORTCUT_ENABLED,
+      value: enabled
+    })
+    rendererClient.settingsSync.settingChanged({
+      key: SETTING_GLOBAL_SHORTCUT_ACCELERATOR,
+      value: normalized
+    })
+    log.info('保存全局快捷键', { enabled, accelerator: normalized, registered: status.registered })
+    return status
   }
 
   // ==================== 数据目录（整库迁移/备份） ====================

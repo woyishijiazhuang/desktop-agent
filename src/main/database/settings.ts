@@ -1,8 +1,11 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { SettingRow } from './types'
 import { isThemeColorKey } from '../infra/theme-palettes'
+import { isValidAccelerator } from '@shared/accelerator'
 import {
   SETTINGS_TAB_KEYS,
+  SETTING_GLOBAL_SHORTCUT_ACCELERATOR,
+  SETTING_GLOBAL_SHORTCUT_ENABLED,
   SETTING_VOICE_API_KEY,
   SETTING_VOICE_REGION,
   SETTING_VOICE_LANGUAGE,
@@ -10,6 +13,7 @@ import {
   SETTING_VOICE_TTS_STYLE,
   SETTING_VOICE_SILENCE_SEC,
   SETTING_VOICE_FAST_CHANNEL,
+  SETTING_VOICE_TOOL_PHRASES,
   SETTING_MCP_TOOL_USAGE,
   type SettingsTabKey
 } from '../agent/types'
@@ -47,6 +51,8 @@ const SETTING_VALIDATORS: Record<string, (v: unknown) => boolean> = {
   skillsEnabled: (v) => typeof v === 'boolean',
   /** 知识库总开关（知识库检索工具注入）。 */
   kbEnabled: (v) => typeof v === 'boolean',
+  /** 消息搜索工具开关（search_messages 是否注入，默认关闭；见 agent/tools/index.ts）。 */
+  messageSearchEnabled: (v) => typeof v === 'boolean',
   /** 知识库 embedding 配置（JSON 字符串，见 knowledge-service 的 KbEmbeddingSettings）。 */
   'kb.embeddingConfig': (v) => typeof v === 'string',
   /** 自动压缩开关（boolean）与阈值（0~100 的百分比数值）。 */
@@ -58,6 +64,11 @@ const SETTING_VALIDATORS: Record<string, (v: unknown) => boolean> = {
   'window.closeToTray': (v) => typeof v === 'boolean',
   /** 标题栏模式：custom 自绘 / native 平台原生（macOS 红绿灯、Windows·Linux 系统标题栏）。 */
   'window.titleBarMode': (v) => v === 'custom' || v === 'native',
+  // ---- 全局快捷键（key 见 agent/types.ts SETTING_GLOBAL_SHORTCUT_*）----
+  /** 全局快捷键总开关（默认开启）。 */
+  [SETTING_GLOBAL_SHORTCUT_ENABLED]: (v) => typeof v === 'boolean',
+  /** 呼出主窗口的组合键（规范化 Accelerator，写入前按 @shared/accelerator 校验）。 */
+  [SETTING_GLOBAL_SHORTCUT_ACCELERATOR]: (v) => typeof v === 'string' && isValidAccelerator(v),
   /** 主题模式：light / dark / system（主进程 nativeTheme.themeSource 唯一真源）。 */
   'appearance.theme': (v) => v === 'light' || v === 'dark' || v === 'system',
   /** 全局默认主题色（ThemeColorKey；未自定义主题色的工作区跟随）。 */
@@ -116,7 +127,14 @@ const SETTING_VALIDATORS: Record<string, (v: unknown) => boolean> = {
   [SETTING_VOICE_SILENCE_SEC]: (v) =>
     typeof v === 'number' && Number.isFinite(v) && v >= 0.1 && v <= 5,
   /** 语音快通道（跳过工具 + 关思考）。 */
-  [SETTING_VOICE_FAST_CHANNEL]: (v) => typeof v === 'boolean'
+  [SETTING_VOICE_FAST_CHANNEL]: (v) => typeof v === 'boolean',
+  /** 工具/状态提示语播报开关（朗读前逐次读取，见 voice-service.ts）。 */
+  [SETTING_VOICE_TOOL_PHRASES]: (v) => typeof v === 'boolean'
+}
+
+/** 该 key 是否已在白名单注册（供单测守卫：新增 SETTING_* 常量必须同步注册）。 */
+export function isRegisteredSettingKey(key: string): boolean {
+  return Object.hasOwn(SETTING_VALIDATORS, key)
 }
 
 /** 设置项域 API（index.ts 组装进 db 门面）。 */

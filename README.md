@@ -13,6 +13,7 @@
 - 中止 / 重试 / 重新生成 / 编辑回填、临时空对话（首条消息才落库）
 - 图片 / 文件 / 截图 / 文档（PDF、Word、Excel 等自动解析）输入
 - 会话侧栏：搜索（标题 + 全文）、置顶 / 归档 / 日期分组、重命名、导出 Markdown / JSON
+- **导入会话**：解析导出的 JSON 生成新会话（入口在侧栏工作区卡片菜单，同机导入时自动复制图片附件，缺失图片降级为文字占位）
 - 会话压缩（LLM 摘要 + 乐观锁，压缩点可视化分界）、自动压缩、每会话独立模型与思考级别
 
 **模型**
@@ -34,6 +35,7 @@
 **桌面**
 
 - 自定义标题栏（BaseWindow + 双 WebContentsView，弹窗不遮挡标题栏）、托盘、应用菜单
+- **全局快捷键呼出**：默认 `Ctrl/⌘ + Shift + Space`，设置页可重新录制或整体关闭（占用冲突时提示换组合）
 - 深浅色 + 跟随系统主题、窗口置顶、开机自启、关闭到托盘
 - 本地文件日志（electron-log）+ 崩溃收集（crashReporter），设置页可查看 / 清空
 
@@ -94,7 +96,8 @@ pnpm dev
 | `pnpm dev`                                     | 开发模式                                 |
 | `pnpm typecheck`                               | TypeScript 类型检查（主进程 + 渲染进程） |
 | `pnpm lint`                                    | ESLint 检查                              |
-| `pnpm format`                                  | Prettier 格式化                          |
+| `pnpm test`                                    | 单元测试（Vitest）                       |
+| `pnpm format`                                  | oxfmt 格式化                             |
 | `pnpm build`                                   | 类型检查 + 构建产物到 `out/`             |
 | `pnpm build:win` / `build:mac` / `build:linux` | 打包对应平台安装包                       |
 
@@ -118,4 +121,5 @@ pnpm build:linux
 - 会话 / 消息 / 模型配置 / 用量等存储于 `userData/data.db`（SQLite，WAL 模式）
 - API Key 经 Electron `safeStorage` 加密后落库（macOS 钥匙串 / Windows DPAPI / Linux keyring）
 - 图片附件落盘 `userData/attachments/{sessionId}/`，数据库仅存 `file:` 引用
+- **整库迁移**：退出应用后复制整个 `userData` 目录（`data.db` + `attachments/`）即可；只迁单个会话用「导出 JSON → 导入会话」
 - 日志与崩溃转储位于 `userData/logs/` 与 `userData/Crashpad/`，均不上报，可在设置页查看 / 清空
