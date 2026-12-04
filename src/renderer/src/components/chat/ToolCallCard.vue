@@ -848,18 +848,34 @@ function onCopyResult(): void {
   font-weight: 600;
   color: var(--error);
 }
+/* 展开的详情：左侧一条 1px 竖线把「详情」挂在工具行下面。
+ * 三条边的关系（相对卡片左端）：行首图标从 6px 起、宽 15px，中心 13.5px；
+ * 竖线 = margin 13px + 1px 边框，中心正好也是 13.5px，与图标同轴；
+ * 正文列 = 13 + 1 + 13 = 27px，正是头部文字列（6 + 15 + 6），展开后「参数/结果」
+ * 与上方那句说明落在同一条竖线上。展开/收起两态的 margin 必须完全一致，
+ * 否则收起瞬间竖线会横跳，动画看起来就像卡片在抖。 */
 .tool-card--compact .tool-card__body {
   border-top: none;
   background: var(--bg-soft);
-  border-left: 2px solid var(--border-soft);
+  border-left: 1px solid var(--border);
   border-radius: 0 6px 6px 0;
-  margin: 2px 0 2px 8px;
-  padding: 6px 8px;
+  margin: 2px 0 2px 13px;
+  padding: 6px 8px 6px 13px;
+  /* 与基础态一致地过渡 margin；收起不再去掉滚动条槽（overflow 保持 auto），
+     避免代码块宽度在收起瞬间变宽导致内容横跳 */
+  transition:
+    max-height 0.2s ease,
+    padding 0.2s ease,
+    margin 0.2s ease,
+    border-color 0.2s ease;
+  overflow: auto;
 }
-/* 折叠态在简约行里必须真的零高（上面两条更高特异性的 padding/margin 会撑出空隙） */
+/* 折叠态：高度与上下留白归零，但左边距/竖线位置保留（见上），
+   竖线颜色渐隐，动画过程不产生横向位移 */
 .tool-card--compact .tool-card__body--collapsed {
-  margin: 0;
+  margin: 0 0 0 13px;
   padding-top: 0;
   padding-bottom: 0;
+  border-left-color: transparent;
 }
 </style>

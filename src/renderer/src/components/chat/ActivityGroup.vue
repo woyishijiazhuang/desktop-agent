@@ -430,7 +430,9 @@ function toggleThinking(index: number): void {
   color: var(--text-3);
 }
 .activity__think-body {
-  margin: 2px 0 4px 8px;
+  /* 与工具行展开区同一套对齐：margin 12px + 2px 竖线 → 竖线中心 13px，
+     落在思考行图标的中心（6 padding + 13/2 = 12.5px）上；正文列 24px 与「思考过程」文字列齐平 */
+  margin: 2px 0 4px 12px;
   padding: 8px 10px;
   border-left: 2px solid var(--primary-soft);
   border-radius: 0 6px 6px 0;
