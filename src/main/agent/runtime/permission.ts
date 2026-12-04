@@ -53,12 +53,28 @@ const log = createLogger('permission')
  *
  * install_skill：从外部平台下载并落盘不可信代码，恒 ask（仅本次，无会话/总是放行）。
  * mcp_call：第三方 MCP 工具调用，ask（支持本会话放行，无持久白名单）。
+ * app_settings：修改本应用设置，恒 ask(hardAsk)（配置类工具永不自动批准，防注入）。
  *
  * 失败语义：所有拒绝都走 tool-outcome 的**分类结局文本**，不再返回泛化的一句话 ——
  * 「用户拒绝」「超时」「中断」「计划模式」「沙箱越界」必须能被模型区分，
  * 否则模型会把策略拒绝当成执行失败而反复重试（见 tool-outcome.ts 的说明）。
  */
-const DANGEROUS_TOOLS = new Set(['write_file', 'edit_file', 'bash', 'install_skill', 'mcp_call'])
+const DANGEROUS_TOOLS = new Set([
+  'write_file',
+  'edit_file',
+  'bash',
+  'install_skill',
+  'mcp_call',
+  'app_settings'
+])
+
+/**
+ * 应用自配置工具：写的是本应用自身的设置，一旦被注入文本（网页/MCP 返回内容/文件内容）
+ * 诱导就能改行为或松安全边界，因此**恒需人工确认**（hardAsk）：
+ * 不受「计划已批准」「跳过工具确认」「定时任务自动放行」「语音自动放行」影响，
+ * 也不提供「本会话放行」。open_app_settings 只打开界面，不改配置，无需确认。
+ */
+const CONFIG_TOOLS = new Set(['app_settings'])
 
 /** settings 表中存储的 bash 持久白名单 key（值为 string[]，按词级前缀匹配）。 */
 export const SETTING_BASH_ALLOWLIST = SETTING_KEYS.bashAllowlist
@@ -282,6 +298,20 @@ function summarizeToolArgs(toolName: string, args: unknown): string {
       return str('name') || str('path')
     case 'mcp_call':
       return `${str('server')}/${str('tool')}`
+    case 'app_settings': {
+      const changes = Array.isArray(a.changes)
+        ? (a.changes as { key?: string; value?: unknown }[])
+        : []
+      if (changes.length > 0) {
+        return changes
+          .map(
+            (c) =>
+              `${c.key ?? '?'} = ${typeof c.value === 'string' ? c.value : JSON.stringify(c.value)}`
+          )
+          .join(', ')
+      }
+      return `${str('action') || 'schema'}${Array.isArray(a.keys) ? ` ${(a.keys as string[]).join(',')}` : ''}`
+    }
     default:
       return str('path') || ''
   }
@@ -502,6 +532,13 @@ export function createBeforeToolCallHook(
         return escalation.block
       }
       decision = await decideFile(sessionId, path)
+    } else if (CONFIG_TOOLS.has(toolCall.name)) {
+      // 配置写入：恒人工确认（hardAsk），不给会话/总是放行，也不被 run 自动放行覆盖
+      decision = {
+        decision: 'ask',
+        hardAsk: true,
+        target: summarizeToolArgs(toolCall.name, ctx.args)
+      }
     } else if (toolCall.name === 'mcp_call') {
       const target = summarizeToolArgs(toolCall.name, ctx.args)
       if (sessionMcpAllow.get(sessionId)?.has(target)) {

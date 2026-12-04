@@ -18,6 +18,7 @@ import { createKnowledgeApi } from './knowledge'
 import { createWorkspacesApi } from './workspaces'
 import { createVoiceTtsCacheApi } from './voice-tts-cache'
 import { createFileHistoryApi } from './file-history'
+import { createSettingRevisionsApi } from './setting-revisions'
 import { createScheduledTasksApi } from './scheduled-tasks'
 
 // 重新导出类型，保持既有 import 路径（如 '../database'）不变。
@@ -237,6 +238,7 @@ export const db = {
   ...createWorkspacesApi(raw),
   ...createVoiceTtsCacheApi(raw),
   ...createFileHistoryApi(raw),
+  ...createSettingRevisionsApi(raw),
   ...createScheduledTasksApi(raw),
 
   getDbPath(): string {

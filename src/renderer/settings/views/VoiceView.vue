@@ -154,6 +154,7 @@ const voiceOptions = VOICE_PRESETS.map((v) => ({ label: v.name, value: v.id }))
             placeholder="输入 MiMo API key"
             style="width: 260px"
             :disabled="savingKey || settings.voiceHasApiKey"
+            data-setting-key="voice.apiKey"
             @keydown.enter="onSaveKey"
           />
           <NButton

@@ -10,7 +10,7 @@ import {
   type ThemeColorKey,
   type ThemePalette
 } from '../infra/theme-palettes'
-import { rendererClientForWorkspace } from '../infra/render-client'
+import { rendererClient, rendererClientForWorkspace } from '../infra/render-client'
 import { createLogger } from '../utils/log'
 
 const log = createLogger('theme')
@@ -44,6 +44,34 @@ function resolveColorKey(workdir: string | null): ThemeColorKey {
 }
 
 /**
+ * 应用主题模式：写库 + 驱动 nativeTheme.themeSource。
+ * 渲染层经 prefers-color-scheme 跟随，无需逐窗口推送；设置页靠 settingsSync 广播刷新单选。
+ * 抽成函数是为了让 Agent 的 app_settings 工具走同一条路径（避免两处逻辑分叉）。
+ */
+export function applyThemeMode(mode: ThemeMode): void {
+  db.setSetting(SETTING_THEME_MODE, mode)
+  nativeTheme.themeSource = mode
+  rendererClient.settingsSync.settingChanged({ key: SETTING_THEME_MODE, value: mode })
+  log.info('主题模式已切换', { mode })
+}
+
+/**
+ * 应用全局主题色：写库 + 向所有「未自定义主题色」的工作区窗口定向推送 palette。
+ * 已自定义主题色的工作区不受影响（工作区优先）。
+ */
+export function applyGlobalThemeColor(color: ThemeColorKey): ThemePalette {
+  db.setSetting(SETTING_THEME_COLOR, color)
+  rendererClient.settingsSync.settingChanged({ key: SETTING_THEME_COLOR, value: color })
+  for (const ws of db.listWorkspaces()) {
+    if (!ws.themeColor) {
+      rendererClientForWorkspace(ws.workdir).theme.colorChanged(getThemePalette(color))
+    }
+  }
+  log.info('全局主题色已设置', { color })
+  return getThemePalette(color)
+}
+
+/**
  * 主题服务：主题模式由主进程持久化（settings 表）并驱动 nativeTheme.themeSource，
  * 渲染层不再独立管理（localStorage/matchMedia 仅作跟随）。
  * 主题色同理：工作区自定义优先（workspaces.theme_color），否则跟随全局默认
@@ -64,9 +92,7 @@ export class ThemeService extends IpcService {
       log.warn('非法主题模式', { mode })
       return
     }
-    db.setSetting(SETTING_THEME_MODE, mode)
-    nativeTheme.themeSource = mode
-    log.info('主题模式已切换', { mode })
+    applyThemeMode(mode)
   }
 
   /**
@@ -93,13 +119,7 @@ export class ThemeService extends IpcService {
       db.setWorkspaceThemeColor(workdir, color)
       rendererClientForWorkspace(workdir).theme.colorChanged(this.getPalette(workdir))
     } else {
-      db.setSetting(SETTING_THEME_COLOR, key)
-      for (const ws of db.listWorkspaces()) {
-        // 仅推送跟随全局默认的工作区窗口；已自定义主题色的窗口不受影响
-        if (!ws.themeColor) {
-          rendererClientForWorkspace(ws.workdir).theme.colorChanged(getThemePalette(key))
-        }
-      }
+      applyGlobalThemeColor(key)
     }
     log.info('主题色已设置', { workdir, color: key })
     return getThemePalette(key)

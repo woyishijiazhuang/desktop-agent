@@ -119,6 +119,7 @@ function openKeyPage(): void {
         autocomplete="off"
         spellcheck="false"
         class="websearch-row__input"
+        data-setting-key="webSearchApiKey"
       />
       <NSpace :size="8" align="center">
         <NButton :loading="webSearchTesting" @click="onTest">测试连接</NButton>

@@ -10,6 +10,7 @@ import {
   setAlwaysOnTop,
   type AppWindow
 } from '../infra/window-manager'
+import { consumePendingSettingFocus } from '../infra/setting-focus'
 import { SETTING_TITLE_BAR_MODE, SETTING_SETTINGS_TAB, type TitleBarMode } from '../agent/types'
 import type { SettingsTabKey } from '@renderer/service/ui-service'
 import { createLogger } from '../utils/log'
@@ -109,6 +110,14 @@ export class WindowService extends IpcService {
    */
   async openSettingsWindow(): Promise<void> {
     await openSettingsWindowMain()
+  }
+
+  /**
+   * 取走「需要聚焦的设置键」（设置页挂载时调用）。
+   * main 侧在 Agent 要求带用户去填密钥时先落一个键，避免事件早于挂载而丢失。
+   */
+  consumeSettingFocus(): string | null {
+    return consumePendingSettingFocus()
   }
 
   /**

@@ -77,6 +77,19 @@ export function initSchema(db: DatabaseSync): void {
       updated_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000)
     ) STRICT;
 
+    -- settings 变更审计（谁改的 / 旧值 → 新值 / 可撤回）：AI 自配置的追溯与后悔药
+    CREATE TABLE IF NOT EXISTS setting_revisions (
+      id TEXT PRIMARY KEY,
+      key TEXT NOT NULL,
+      old_value TEXT,
+      new_value TEXT,
+      source TEXT NOT NULL CHECK(source IN ('user','agent')),
+      created_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000),
+      reverted_at INTEGER
+    ) STRICT;
+    CREATE INDEX IF NOT EXISTS idx_setting_revisions_created
+      ON setting_revisions(created_at DESC);
+
     CREATE TABLE IF NOT EXISTS model_configs (
       id TEXT PRIMARY KEY,
       provider_id TEXT,

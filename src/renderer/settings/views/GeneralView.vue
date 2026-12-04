@@ -15,6 +15,7 @@ import { useThemeStore, type ThemeMode } from '@renderer/store/useThemeStore'
 import { useWindowStore } from '@renderer/store/useWindowStore'
 import { mainClient } from '@renderer/utils/main-client'
 import ThemeColorPicker from '../components/ThemeColorPicker.vue'
+import AgentChangeLog from '../components/AgentChangeLog.vue'
 import type { TitleBarMode } from '@main/agent/types'
 import { buildAccelerator, formatAccelerator } from '@shared/accelerator'
 
@@ -465,6 +466,9 @@ onMounted(async () => {
         </NButton>
       </div>
     </NCard>
+
+    <!-- AI 自配置的改动记录（可撤回） -->
+    <AgentChangeLog />
   </div>
 </template>
 

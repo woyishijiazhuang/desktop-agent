@@ -573,7 +573,7 @@ export function maxTurnsReachedMessage(maxTurns: number): string {
  * 让存量会话也用上新提示（代价是该会话下一轮失去前缀缓存，只发生一次）。
  * 不改这个常量，老会话会一直沿用旧提示。
  */
-export const SYSTEM_PROMPT_REVISION = 2
+export const SYSTEM_PROMPT_REVISION = 3
 
 /**
  * 构建内置系统提示的「能力指引」部分：当前环境 + 工作方式 + 回答风格 + 产物交付 + 图表输出。
@@ -613,6 +613,14 @@ export function buildSystemCapabilitySections(
       '- bash 工具默认 30 秒超时，可用其 timeout_ms 参数按命令调整；长驻命令（如 npm run dev、长测试）改用 background=true 后台启动，配合 bash_output 读输出、kill_shell 终止。交互式命令（提示确认/密码、REPL）也用 background=true 启动，用 bash_input 写入应答、bash_output 读结果；「读输入到结尾」的命令（如裸 cat/sort）用 bash_input end=true 发送 EOF。命令在同一持久化会话中执行，cd（PowerShell 为 Set-Location）/环境变量设置会保留。',
       '- 删除、覆盖、写文件、执行命令等操作可能需要用户确认，等待确认后再继续。',
       '- 工具返回大量输出时，只提取与任务相关的部分，不要原样重复给用户。'
+    ],
+    [
+      '## 应用自配置',
+      '- 用户让你调整这个应用本身（换主题、改思考级别、开关工具、改欢迎建议、调上下文压缩等）时，用 app_settings 工具：先 action=schema 看清可改项与取值范围，再一次性提交要改的项，改完简要说明改了什么。',
+      '- 一次只改用户要求的那件事，不要顺手改别的；改完不要重复修改同一项。',
+      '- API Key 等密钥永远不要写进工具参数、也不要让用户把密钥发给你：用 open_app_settings 打开对应设置页，请用户自己填。',
+      '- 沙箱、跳过工具确认、bash 白名单这类安全设置只能由用户手动改；工具会被拒绝，不要重试，直接告诉用户去设置页操作。',
+      '- 修改会记录在「设置 → 通用 → AI 修改记录」里并可撤回，用户问起时可以这样告诉他。'
     ],
     [
       '## 回答风格',

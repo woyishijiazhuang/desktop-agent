@@ -2,7 +2,7 @@
 // 设置窗口左侧栏 + 内容路由出口。
 // 顶部 Provider 由 settings/App.vue 提供；本布局承载常驻导航，激活 tab 渲染进
 // <router-view>（懒加载子路由，见 router/index.ts）。tab 合法性/持久化/跨窗口跳转在此收敛。
-import { computed, onMounted, onUnmounted, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, watch } from 'vue'
 import type { Component } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { NIcon, NScrollbar } from 'naive-ui'
@@ -24,7 +24,7 @@ import {
 } from '@vicons/ionicons5'
 import { useSettingsStore } from '@renderer/store/useSettingsStore'
 import { useModelConfigsStore } from '@renderer/store/useModelConfigsStore'
-import { SETTINGS_TAB_EVENT } from '@renderer/service/ui-service'
+import { SETTINGS_TAB_EVENT, SETTING_FOCUS_EVENT } from '@renderer/service/ui-service'
 import { mainClient } from '@renderer/utils/main-client'
 import { SETTING_SETTINGS_TAB, SETTINGS_TAB_KEYS, type SettingsTabKey } from '@main/agent/types'
 
@@ -75,13 +75,61 @@ onMounted(async () => {
   await Promise.all([settings.loadSettings(), modelConfigs.load()])
   // 跨窗口 tab 导航（工作区窗口「管理工作区」入口经 ui.settingsTab 推送，窗口已打开时实时切换）
   window.addEventListener(SETTINGS_TAB_EVENT, onSettingsTabEvent)
+  // Agent 把用户带到具体输入框（如 API Key）：等 tab 渲染完后聚焦
+  window.addEventListener(SETTING_FOCUS_EVENT, onFocusSettingEvent)
+  // Agent 让用户去填密钥时 main 会落一个待聚焦键：挂载后自取（事件可能早于挂载而丢失）
+  const pendingFocus = await mainClient.window.consumeSettingFocus()
+  if (pendingFocus) focusSettingByKey(pendingFocus)
 })
 
 onUnmounted(() => {
   window.removeEventListener(SETTINGS_TAB_EVENT, onSettingsTabEvent)
+  window.removeEventListener(SETTING_FOCUS_EVENT, onFocusSettingEvent)
 })
 
 /** 处理跨窗口 tab 导航：切到合法 tab，非法值忽略。 */
+/**
+ * 聚焦某个设置输入框：目标控件用 `data-setting-key="<settings 键>"` 标记。
+ *
+ * 两个坑（都踩过）：
+ * 1. 目标 tab 是懒加载的，控件可能还没渲染 → 缺控件就每 400ms 重试，最多 5 秒；
+ * 2. 必须先 focus 再 scrollIntoView：反过来时平滑滚动会让 Naive Input 重绘并丢焦点；
+ *    重绘也可能稍后发生，所以聚焦后再确认一次，丢了就重试。
+ */
+function focusSettingByKey(key: string): void {
+  // 注意顺序：不能写成一条逗号选择器 —— querySelector 按**文档顺序**取第一个，
+  // 而 wrapper div 在内部 input 之前，会选中不可聚焦的外层导致 focus() 静默失败。
+  const findTarget = (): HTMLElement | null =>
+    document.querySelector<HTMLElement>(`[data-setting-key="${key}"] input`) ??
+    document.querySelector<HTMLElement>(`[data-setting-key="${key}"] textarea`) ??
+    document.querySelector<HTMLElement>(`[data-setting-key="${key}"]`)
+  let attempts = 0
+  const retry = (): void => {
+    if (++attempts > 12) return
+    setTimeout(tryFocus, 400)
+  }
+  const tryFocus = (): void => {
+    const el = findTarget()
+    if (!el) {
+      retry()
+      return
+    }
+    // 用即时滚动：smooth 滚动期间 Naive Input 会重绘，焦点被吃掉后重试也会反复失败
+    el.focus()
+    el.scrollIntoView({ block: 'center' })
+    setTimeout(() => {
+      if (document.activeElement !== el) retry()
+    }, 350)
+  }
+  void nextTick(tryFocus)
+}
+
+/** 跨窗口事件：设置窗口已打开时的即时聚焦。 */
+function onFocusSettingEvent(e: Event): void {
+  const key = (e as CustomEvent<string>).detail
+  if (key) focusSettingByKey(key)
+}
+
 function onSettingsTabEvent(e: Event): void {
   const tab = (e as CustomEvent<string>).detail
   if (navItems.some((i) => i.key === tab)) {

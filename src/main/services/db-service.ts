@@ -23,11 +23,13 @@ import { extractMessageText } from '@shared/message-text'
 import { parseSessionTransfer, type TransferMessage } from '@shared/session-transfer'
 import type { SettingKey } from '@shared/setting-keys'
 import { sessionToHtml } from './session-html'
+import { revertSettingRevision as revertRevision } from './setting-writer'
 import { createLogger } from '../utils/log'
 import type {
   Session,
   Message,
   SessionStatus,
+  SettingRevision,
   MessageRole,
   MessageMetadata,
   CreateSessionParams,
@@ -65,6 +67,7 @@ export type {
   Session,
   Message,
   SessionStatus,
+  SettingRevision,
   MessageRole,
   MessageMetadata,
   CreateSessionParams,
@@ -475,6 +478,17 @@ export class DbService extends IpcService {
 
   deleteSetting(key: SettingKey): void {
     db.deleteSetting(key)
+  }
+
+  /** 设置变更审计记录（新的在前；「AI 修改记录」面板用）。 */
+  listSettingRevisions(limit?: number): SettingRevision[] {
+    return db.listSettingRevisions(limit)
+  }
+
+  /** 撤回一条修改：写回旧值并标记已撤回（写回走统一写入路径，主题等特殊键同样生效）。 */
+  revertSettingRevision(id: string): { key: string } {
+    const { key } = revertRevision(id)
+    return { key }
   }
 
   // ==================== 用量统计 ====================

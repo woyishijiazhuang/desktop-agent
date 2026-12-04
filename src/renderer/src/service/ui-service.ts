@@ -17,6 +17,12 @@ export const TRAY_ACTION_EVENT = 'tray-action'
  * 仅用于设置窗口已打开时的实时切换；首次创建由 settings 的 ui.settingsTab 恢复（见 openSettingsTab）。 */
 export const SETTINGS_TAB_EVENT = 'settings-tab'
 
+/**
+ * 设置项聚焦 → 渲染侧事件名（detail 为 settings 表键）。
+ * Agent 只负责「把用户带到对的输入框」（如 API Key），值仍由用户亲手输入。
+ */
+export const SETTING_FOCUS_EVENT = 'setting-focus'
+
 /** 托盘动作类型。 */
 export type TrayAction = 'new-chat' | 'open-settings'
 
@@ -45,5 +51,10 @@ export class UiService extends IpcService {
    */
   settingsTab(tab: SettingsTabKey): void {
     window.dispatchEvent(new CustomEvent<SettingsTabKey>(SETTINGS_TAB_EVENT, { detail: tab }))
+  }
+
+  /** 聚焦某个设置输入框（设置页把 data-setting-key 挂到对应控件上）。 */
+  focusSetting(key: string): void {
+    window.dispatchEvent(new CustomEvent<string>(SETTING_FOCUS_EVENT, { detail: key }))
   }
 }

@@ -16,6 +16,7 @@ import {
   SETTING_DEFAULT_SYSTEM_PROMPT,
   SETTING_DEFAULT_THINKING_LEVEL,
   SETTING_ENABLED_TOOLS,
+  SETTING_FIND_SKILL_SOURCE,
   SETTING_MAX_TURNS_PER_RUN,
   SETTING_NOTIFICATIONS_ENABLED,
   SETTING_MEMORY_ENABLED,
@@ -652,6 +653,19 @@ export const useSettingsStore = defineStore('settings', () => {
         break
       case SETTING_VOICE_TOOL_PHRASES:
         voiceToolPhrases.value = (value as boolean) ?? DEFAULT_VOICE_TOOL_PHRASES
+        break
+      // ---- AI 自配置（app_settings 工具）会改的键：不补齐分支的话，
+      // 聊天窗口改了工具开关，设置窗口的工具列表还是旧状态 ----
+      case SETTING_ENABLED_TOOLS: {
+        const overrides = (value as Record<string, boolean> | undefined) ?? {}
+        for (const t of tools.value) {
+          const next = overrides[t.name]
+          if (typeof next === 'boolean') t.enabled = next
+        }
+        break
+      }
+      case SETTING_FIND_SKILL_SOURCE:
+        findSkillSource.value = (value as FindSkillSource) ?? DEFAULT_FIND_SKILL_SOURCE
         break
     }
   }

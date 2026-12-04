@@ -52,8 +52,10 @@ function isAsk(r: InteractionRequest | null): r is AskUserRequest {
 const permissionCurrent = computed<ToolPermissionRequest | null>(() =>
   isPermission(current.value) ? current.value : null
 )
-/** 破坏性命令：强制单独确认，不给会话/总是。 */
+/** 强制单独确认（破坏性命令 / 配置类工具）：不给会话/总是放行。 */
 const denyHit = computed(() => permissionCurrent.value?.denyHit ?? false)
+/** 当前待确认请求的工具名（决定 hardAsk 的措辞）。 */
+const currentToolName = computed(() => permissionCurrent.value?.toolName ?? '')
 /** 总是允许：仅 bash 且未命中破坏性（持久白名单只支持 bash 非破坏性命令）。 */
 const canAlwaysAllow = computed(() => {
   const c = permissionCurrent.value
@@ -164,6 +166,18 @@ watch(current, () => {
   askSelected.value = null
   askSelectedMulti.value = []
 })
+/** hardAsk 的成因文案：配置类工具与破坏性命令都走 hardAsk，但措辞要分开说。 */
+function hardAskReason(toolName: string): string {
+  return toolName === 'app_settings'
+    ? '修改应用配置，强制单独确认'
+    : '命中破坏性命令规则，强制单独确认'
+}
+
+/** hardAsk 标记文案（同一行右侧的小红字）。 */
+function hardAskTag(toolName: string): string {
+  return toolName === 'app_settings' ? '配置变更' : '破坏性'
+}
+
 const remainingSec = computed<number | null>(() => {
   const expiresAt = current.value?.expiresAt ?? 0
   if (expiresAt <= 0) return null
@@ -181,9 +195,9 @@ const remainingSec = computed<number | null>(() => {
             <NIcon :size="14" class="interaction-panel__icon--warn"><HelpCircleOutline /></NIcon>
             AI 请求执行以下操作
           </span>
-          <span v-if="denyHit" class="interaction-panel__hint"
-            >命中破坏性命令规则，强制单独确认</span
-          >
+          <span v-if="denyHit" class="interaction-panel__hint">{{
+            hardAskReason(currentToolName)
+          }}</span>
           <span
             v-if="remainingSec !== null"
             class="interaction-panel__countdown"
@@ -208,7 +222,9 @@ const remainingSec = computed<number | null>(() => {
               <code class="interaction-panel__cmd" :title="item.summary">{{
                 item.summary || '（无参数）'
               }}</code>
-              <span v-if="item.denyHit" class="interaction-panel__deny">破坏性</span>
+              <span v-if="item.denyHit" class="interaction-panel__deny">{{
+                hardAskTag(item.toolName)
+              }}</span>
             </template>
           </div>
           <span v-if="queueLen > 1" class="interaction-panel__queued">

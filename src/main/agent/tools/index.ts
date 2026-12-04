@@ -20,6 +20,7 @@ import { createPlanModeTools } from './plan-mode'
 import { createAskUserTool } from './ask-user'
 import { createTaskTool } from './task'
 import { mcpToolsTool, mcpCallTool } from './mcp'
+import { appSettingsTool, openAppSettingsTool } from './app-settings'
 import { db } from '../../database'
 import { withFileChangeRecording } from '../../infra/file-history'
 import {
@@ -185,7 +186,10 @@ const TOOL_REGISTRY: ToolRegistryEntry[] = [
   single(deleteMemoryTool),
   single(searchKnowledgeTool),
   single(searchMessagesTool, false),
-  single(notifyTool)
+  single(notifyTool),
+  // 应用自配置（T1 直写 / T3 只引导用户填）：写操作永不自动批准，见 runtime/permission.ts
+  single(appSettingsTool),
+  single(openAppSettingsTool)
 ]
 
 /** 技能域工具：受「技能」总开关（skillsEnabled）控制。 */
