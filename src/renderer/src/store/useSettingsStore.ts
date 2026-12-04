@@ -11,6 +11,7 @@ import type {
   VoiceLanguage
 } from '@main/agent/types'
 import type { GlobalShortcutStatus } from '@main/infra/global-shortcut'
+import type { RuntimeEnvReport, RuntimeKind } from '@shared/runtime-env'
 import {
   SETTING_DEFAULT_SYSTEM_PROMPT,
   SETTING_DEFAULT_THINKING_LEVEL,
@@ -93,6 +94,8 @@ export const useSettingsStore = defineStore('settings', () => {
   const findSkillSource = ref<FindSkillSource>(DEFAULT_FIND_SKILL_SOURCE)
   /** 已安装技能列表（技能管理页展示用）。 */
   const installedSkills = ref<InstalledSkill[]>([])
+  /** 运行环境报告（Node / Python 状态 + 各技能依赖）；null = 尚未检测完。 */
+  const runtimeEnv = ref<RuntimeEnvReport | null>(null)
   /** 长期记忆开关（控制记忆读写工具是否可用；记忆注入不受此开关影响）。 */
   const memoryEnabled = ref(true)
   /** 本地技能总开关（控制技能域工具注入）。 */
@@ -270,6 +273,8 @@ export const useSettingsStore = defineStore('settings', () => {
     globalShortcutRegistered.value = shortcut?.registered ?? false
     globalShortcutError.value = shortcut?.error ?? null
     agentEnv.value = (settings[SETTING_AGENT_ENV] as Record<string, string> | undefined) ?? {}
+    // 运行环境探测涉及 spawn，非阻塞加载：不拖慢设置页首屏
+    void loadRuntimeEnv()
   }
 
   /**
@@ -712,6 +717,24 @@ export const useSettingsStore = defineStore('settings', () => {
     await mainClient.agent.openSkillsDir()
   }
 
+  /**
+   * 加载运行环境报告（Node / Python + 技能依赖）。
+   * force=true 跳过主进程 60s 缓存（设置页「重新检测」；用户刚装完 Node 时用）。
+   */
+  async function loadRuntimeEnv(force = false): Promise<void> {
+    try {
+      runtimeEnv.value = await mainClient.agent.getRuntimeEnv(force)
+    } catch {
+      // 探测失败不该阻断设置页：保持 null，由卡片展示「检测失败」空态
+      runtimeEnv.value = null
+    }
+  }
+
+  /** 某技能缺失的运行时（未检测/无依赖时为空数组，UI 据此决定是否显示告警标签）。 */
+  function skillMissingRuntimes(id: string): RuntimeKind[] {
+    return runtimeEnv.value?.skills.find((s) => s.id === id)?.missing ?? []
+  }
+
   return {
     defaultSystemPrompt,
     lastUsedThinkingLevel,
@@ -720,6 +743,7 @@ export const useSettingsStore = defineStore('settings', () => {
     webSearchKeyConfigured,
     findSkillSource,
     installedSkills,
+    runtimeEnv,
     memoryEnabled,
     skillsEnabled,
     kbEnabled,
@@ -790,6 +814,8 @@ export const useSettingsStore = defineStore('settings', () => {
     testFindSkill,
     setSkillEnabled,
     uninstallSkill,
-    openSkillsDir
+    openSkillsDir,
+    loadRuntimeEnv,
+    skillMissingRuntimes
   }
 })

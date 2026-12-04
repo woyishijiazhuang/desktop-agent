@@ -26,6 +26,7 @@ import {
   sandboxEscalationHint
 } from '../runtime/sandbox'
 import { requestSandboxEscalation } from '../runtime/permission'
+import { runtimeMissingNote } from '../runtime/runtime-hint'
 import { toolOutcomeText, toolOutcomes } from '../runtime/tool-outcome'
 import { createLogger } from '../../utils/log'
 
@@ -379,6 +380,22 @@ export function createBashTools(sessionId: string): AgentTool[] {
           // 提权链路自身失败不影响「命令已失败」这一事实，按原结果返回
           log.warn('沙箱提权链路失败（保持原失败结果）', {
             sessionId,
+            error: err instanceof Error ? err.message : String(err)
+          })
+        }
+      }
+      // 运行环境缺失：命令引用了 node / python 且命令未找到时，附上安装指引。
+      // 只在本机确实探测不到该运行时时触发，装了但报错的场景不受影响。
+      if (result.exitCode !== 0 && !result.aborted && !result.timedOut && !denialNote) {
+        try {
+          const runtimeNote = await runtimeMissingNote({
+            command: p.command,
+            output: result.text,
+            exitCode: result.exitCode
+          })
+          if (runtimeNote) note += runtimeNote
+        } catch (err) {
+          log.debug('运行环境提示生成失败（忽略）', {
             error: err instanceof Error ? err.message : String(err)
           })
         }

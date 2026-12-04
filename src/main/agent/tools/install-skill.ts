@@ -1,6 +1,9 @@
 import { Type } from '@earendil-works/pi-ai'
 import type { AgentTool } from '@earendil-works/pi-agent-core'
 import { installSkill } from '../skills/skills-store'
+import { invalidateSkillRequirements } from '../skills/skill-runtime'
+import { skillRuntimeNote } from '../runtime/runtime-hint'
+import { invalidateRuntimeCache } from '../../infra/runtime-env'
 import { getFindSkillSource } from './find-skill'
 import { FIND_SKILL_SOURCE_LABELS, type FindSkillSource } from '../types'
 import { createLogger } from '../../utils/log'
@@ -47,6 +50,10 @@ export const installSkillTool: AgentTool<
     const source = (p.source as FindSkillSource | undefined) ?? getFindSkillSource()
     log.info('安装技能', { slug: p.slug, source })
     const entry = await installSkill({ source, slug: p.slug })
+    // 目录刚变更：让依赖推断与运行时报告都重新计算
+    invalidateSkillRequirements(entry.id)
+    invalidateRuntimeCache()
+    const runtimeNote = await skillRuntimeNote(entry.id)
     const text = [
       `✅ 技能已安装：${entry.name}（来源：${FIND_SKILL_SOURCE_LABELS[source]}）`,
       `   用途：${entry.description || '（无描述）'}`,
@@ -55,7 +62,8 @@ export const installSkillTool: AgentTool<
       entry.hasExtraFiles
         ? '   提示：该技能包含 SKILL.md 之外的脚本/资源文件，已随包安装；若需了解文件结构可用 read_skill 查看。'
         : '',
-      `   现在可用 read_skill 读取使用（skill 参数传「${entry.id}」；不传参数可查看全部已安装技能清单）。`
+      `   现在可用 read_skill 读取使用（skill 参数传「${entry.id}」；不传参数可查看全部已安装技能清单）。`,
+      runtimeNote
     ]
       .filter(Boolean)
       .join('\n')

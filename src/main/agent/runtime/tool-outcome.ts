@@ -21,6 +21,7 @@ export const TOOL_OUTCOME_KINDS = [
   'aborted',
   'plan_mode',
   'sandbox_denied',
+  'runtime_missing',
   'tool_disabled',
   'subagent_readonly'
 ] as const
@@ -42,6 +43,7 @@ const OUTCOME_LABELS: Record<ToolOutcomeKind, string> = {
   aborted: '已中断 · 请立即停止',
   plan_mode: '计划模式拦截',
   sandbox_denied: '沙箱：越界被拒',
+  runtime_missing: '运行环境缺失',
   tool_disabled: '工具已停用',
   subagent_readonly: '只读子代理限制'
 }
@@ -93,6 +95,16 @@ export const toolOutcomes = {
     detail:
       `写入路径「${paths.join('、')}」不在沙箱可写范围内。**这不是命令执行失败**，` +
       `不要通过改写命令、换路径或拆成多条来绕过。${hint}`
+  }),
+  /**
+   * 运行环境缺失（技能脚本需要的 Node / Python 本机没有）。
+   * 这不是「命令写错了」：模型不该改写命令或换等价写法重试，而应把安装方式转达给用户。
+   */
+  runtimeMissing: (detail: string): ToolOutcome => ({
+    kind: 'runtime_missing',
+    detail:
+      `${detail}**这不是命令语法或参数问题**，改写命令、换等价写法都无法绕过；` +
+      '请把上面的安装方式如实告知用户，等用户安装完成后再重试。'
   }),
   /** 工具被用户关闭 / 域总开关关闭（wrapGate 使用，需以 error 结果返回）。 */
   toolDisabled: (toolName: string): ToolOutcome => ({

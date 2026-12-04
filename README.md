@@ -30,6 +30,7 @@
 - 危险工具（write_file / edit_file / bash）执行前权限确认，支持「本次会话 / 总是允许」白名单
 - MCP（Model Context Protocol）：stdio + streamable HTTP 双传输，配置变更自动重连
 - 技能市场：字节 Find Skill / 腾讯 SkillHub 搜索与安装本地技能
+- 运行环境检测：探测本机 Node / Python（版本、路径、失败原因），按 frontmatter / 包内脚本 / 文档命令示例推断技能依赖；缺依赖时设置页、安装回执、bash 与 read_skill 结果同步提示（含安装命令，避免模型改写命令空转）。文档类产物由技能脚本生成，不做原生实现
 - 长期记忆：跨会话保留用户偏好与事实（总量上限 20 条 / 3000 字），会话创建时随系统提示词全量注入、会话内固定以命中前缀缓存
 - bash 持久白名单、工具级启用开关
 

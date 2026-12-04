@@ -30,6 +30,9 @@ import {
   openSkillsDir as openSkillsDirStore,
   readSkillFile
 } from '../agent/skills/skills-store'
+import { buildRuntimeEnvReport, invalidateSkillRequirements } from '../agent/skills/skill-runtime'
+import { invalidateRuntimeCache } from '../infra/runtime-env'
+import type { RuntimeEnvReport } from '@shared/runtime-env'
 import {
   hasWebSearchApiKey,
   setWebSearchApiKeyConfig,
@@ -893,12 +896,24 @@ export class AgentService extends IpcService {
   /** 卸载技能：删除本地技能目录并从 manifest 移除（无需驱逐 Agent，即时生效）。 */
   async uninstallSkill(id: string): Promise<void> {
     await uninstallSkillStore(id)
+    invalidateSkillRequirements(id)
+    invalidateRuntimeCache()
     log.info('技能已卸载', { id })
   }
 
   /** 打开技能根目录（系统文件管理器）。 */
   async openSkillsDir(): Promise<void> {
     await openSkillsDirStore()
+  }
+
+  /**
+   * 运行环境报告：Node / Python 是否可用 + 每个已安装技能需要什么、缺什么。
+   *
+   * 文档类产物不做原生实现，统一由技能广场的脚本产出，因此「本机有没有 node / python」
+   * 是技能能否真正跑起来的前提。force=true 绕过 60s 缓存（设置页「重新检测」）。
+   */
+  async getRuntimeEnv(force?: boolean): Promise<RuntimeEnvReport> {
+    return buildRuntimeEnvReport(force === true)
   }
 
   // ==================== 欢迎页建议 ====================

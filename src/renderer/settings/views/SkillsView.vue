@@ -4,6 +4,7 @@ import { NCard, NSwitch, useMessage } from 'naive-ui'
 import { useSettingsStore } from '@renderer/store/useSettingsStore'
 import FindSkillCard from '../components/FindSkillCard.vue'
 import InstalledSkillsCard from '../components/InstalledSkillsCard.vue'
+import RuntimeEnvCard from '../components/RuntimeEnvCard.vue'
 import ToolSwitches from '../components/ToolSwitches.vue'
 
 /** 技能域工具。find_skill 开关已并入 FindSkillCard，这里只列安装/读取技能。 */
@@ -40,6 +41,9 @@ async function onToggleEnabled(v: boolean): Promise<void> {
         <NSwitch :value="settings.skillsEnabled" @update:value="onToggleEnabled" />
       </div>
     </NCard>
+
+    <!-- 运行环境：技能脚本依赖的 Node / Python -->
+    <RuntimeEnvCard class="settings-card" />
 
     <!-- 技能搜索：数据源配置 + 开关 -->
     <FindSkillCard class="settings-card" />

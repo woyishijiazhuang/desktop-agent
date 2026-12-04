@@ -1,6 +1,7 @@
 import { Type } from '@earendil-works/pi-ai'
 import type { AgentTool } from '@earendil-works/pi-agent-core'
 import { listInstalledSkills, listSkillFiles, readSkillFile } from '../skills/skills-store'
+import { skillRuntimeNote } from '../runtime/runtime-hint'
 import { createLogger } from '../../utils/log'
 
 const log = createLogger('tool:read_skill')
@@ -116,8 +117,12 @@ export const readSkillTool: AgentTool<
         }
       }
       const content = await readSkillFile(skillId, target)
+      // 依赖的运行时缺失时随结果附上说明：Agent 在动手前即可判断这条路是否可行
+      const runtimeNote = await skillRuntimeNote(skillId)
       return {
-        content: [{ type: 'text', text: `技能「${p.skill}」文件 ${target}：\n\n${content}` }],
+        content: [
+          { type: 'text', text: `技能「${p.skill}」文件 ${target}：\n\n${content}${runtimeNote}` }
+        ],
         details: { skill: p.skill, file: target, fileCount: files.length }
       }
     } catch (err) {

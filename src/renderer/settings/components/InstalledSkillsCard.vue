@@ -2,6 +2,7 @@
 import { NCard, NTag, NSwitch, NButton, NPopconfirm, NSpace, useMessage } from 'naive-ui'
 import { useSettingsStore } from '@renderer/store/useSettingsStore'
 import { SKILL_SOURCE_LABELS } from '@main/agent/types'
+import { RUNTIME_LABELS } from '@shared/runtime-env'
 
 const settings = useSettingsStore()
 const message = useMessage()
@@ -62,6 +63,19 @@ async function onOpenDir(): Promise<void> {
             <NTag size="tiny" round>{{ SKILL_SOURCE_LABELS[s.source] }}</NTag>
             <NTag v-if="s.version" size="tiny" round>v{{ s.version }}</NTag>
             <NTag v-if="s.hasExtraFiles" type="info" size="tiny" round>含脚本</NTag>
+            <NTag
+              v-if="settings.skillMissingRuntimes(s.id).length > 0"
+              type="warning"
+              size="tiny"
+              round
+              >缺
+              {{
+                settings
+                  .skillMissingRuntimes(s.id)
+                  .map((k) => RUNTIME_LABELS[k])
+                  .join('、')
+              }}</NTag
+            >
             <NTag v-if="s.downloads > 0" size="tiny" round>{{ s.downloads }} 下载</NTag>
           </div>
           <p class="skill-list__desc" :title="s.description">{{ s.description || '（无描述）' }}</p>
