@@ -80,6 +80,7 @@ src/
 ```
 
 详细架构说明见 [docs/backend.md](docs/backend.md)（主进程）与 [docs/frontend.md](docs/frontend.md)（渲染进程）。
+**功能范围的取舍**（哪些明确不做、哪些冻结）见 [docs/scope-decisions.md](docs/scope-decisions.md) —— 新增「要不要做 X」的判断前先查这份表。
 
 ## 开发
 
