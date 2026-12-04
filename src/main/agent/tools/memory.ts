@@ -7,7 +7,7 @@ import { createLogger } from '../../utils/log'
 const log = createLogger('tool:memory')
 
 const CATEGORY_DESCRIPTION =
-  '分类：general 通用 / preference 偏好 / fact 事实 / project 项目。默认 general。'
+  '分类：general 通用 / preference 偏好 / fact 事实 / project 项目。默认 general。分类只是检索与展示用的标签，不改变注入顺序或重要程度。'
 
 /** 单条记忆的行内展示（供 Agent 阅读）。 */
 function formatMemory(m: {

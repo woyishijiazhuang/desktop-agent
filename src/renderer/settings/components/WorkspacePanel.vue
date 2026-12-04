@@ -86,7 +86,7 @@ watch(renamingWorkdir, async (workdir) => {
   }
 })
 
-/** 选中工作区 → 加载其 agent.md（项目记忆编辑器）。 */
+/** 选中工作区 → 加载其 agent.md（项目说明编辑器）。 */
 async function selectForEdit(workdir: string): Promise<void> {
   editingWorkdir.value = workdir
   const content = await mainClient.workspace.getAgentMd(workdir)
@@ -197,11 +197,11 @@ onMounted(load)
       </div>
     </div>
 
-    <!-- agent.md 项目记忆编辑器：头部明确展示正在编辑的工作区 -->
+    <!-- agent.md 项目说明编辑器：头部明确展示正在编辑的工作区 -->
     <div v-if="editingWorkdir" class="workspace-panel__editor">
       <div class="workspace-panel__editor-head">
         <span class="workspace-panel__editor-title">
-          项目记忆（agent.md）
+          项目说明（agent.md）
           <template v-if="editingWorkspace">
             <NTag size="small" round class="workspace-panel__editor-ws">
               {{ editingWorkspace.name }}
@@ -217,7 +217,7 @@ onMounted(load)
         {{ editingWorkdir }}
       </code>
       <p class="workspace-panel__hint">
-        作为该工作区的项目记忆注入系统提示词（按注入上限截断）。保持精炼，记录项目概述、技术栈、约定与进展；详细文档放在项目内由
+        作为该工作区的项目说明注入系统提示词（按注入上限截断）。保持精炼，记录项目概述、技术栈、约定与进展；详细文档放在项目内由
         Agent 按需读取。
       </p>
       <NInput

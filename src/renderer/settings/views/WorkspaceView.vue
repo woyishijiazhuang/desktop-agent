@@ -11,7 +11,7 @@ import WorkspacePanel from '../components/WorkspacePanel.vue'
     </template>
     <p class="settings-card__desc">
       工作区 = 一个项目目录（workdir）+ 专属窗口 + 该目录下的会话与 agent.md
-      项目记忆。可同时打开多个工作区窗口，会话按工作区隔离。删除工作区会一并删除其全部会话。
+      项目说明。可同时打开多个工作区窗口，会话按工作区隔离。删除工作区会一并删除其全部会话。
     </p>
     <WorkspacePanel />
   </NCard>

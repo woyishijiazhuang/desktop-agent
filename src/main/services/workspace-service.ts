@@ -18,7 +18,7 @@ export type SessionsRemovedHandler = (sessionIds: string[]) => Promise<void> | v
 
 /**
  * 工作区管理服务（namespace `workspace`）：工作区 CRUD + 窗口联动 + agent.md 读写。
- * 工作区 = workdir 绝对路径 = 专属窗口 + 会话集合 + agent.md 项目记忆。
+ * 工作区 = workdir 绝对路径 = 专属窗口 + 会话集合 + agent.md 项目说明。
  * 会话数据按 workdir 隔离（sessions.workdir）；删除工作区时级联物理删除其会话。
  */
 export class WorkspaceService extends IpcService {
@@ -98,7 +98,7 @@ export class WorkspaceService extends IpcService {
     return readAgentMdRaw(workdir)
   }
 
-  /** 保存 {workdir}/agent.md（项目记忆，随项目存储）。 */
+  /** 保存 {workdir}/agent.md（项目说明，随项目存储）。 */
   saveAgentMd(workdir: string, content: string): void {
     writeAgentMd(workdir, content)
     log.info('已保存 agent.md', { workdir })

@@ -168,9 +168,9 @@ function onRecall(): void {
   void chatStore.recallLastMessage()
 }
 
-/** 引导：打开设置独立窗口添加模型（设置页只在独立设置窗口展示）。 */
+/** 引导：打开设置独立窗口并**直接落在「模型」分类**（少一次手动点击）。 */
 function goToSettings(): void {
-  void mainClient.window.openSettingsWindow()
+  void mainClient.window.openSettingsTab('models')
 }
 </script>
 
@@ -216,8 +216,8 @@ function goToSettings(): void {
         <p class="chat-view__setup-title">需要添加模型</p>
         <p class="chat-view__setup-desc">
           支持预置服务商（DeepSeek / Anthropic / OpenAI / Groq 等）或完全自定义（本地地址 / OpenAI
-          兼容端点）。在「设置」中添加一个模型即可开始对话，每个模型独立配置 API
-          Key，加密保存于本机。
+          兼容端点）。添加一个服务商、配置一次 API Key，就能在其下选用多个模型开始对话； Key
+          经系统安全存储在加密保存于本机。
         </p>
 
         <button class="chat-view__setup-btn" @click="goToSettings">

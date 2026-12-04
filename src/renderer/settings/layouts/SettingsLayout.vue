@@ -42,7 +42,7 @@ const navItems: { key: SettingsTabKey; label: string; icon: Component }[] = [
   { key: 'tools', label: '工具', icon: BuildOutline },
   { key: 'skills', label: '技能', icon: ExtensionPuzzleOutline },
   { key: 'sandbox', label: '沙箱', icon: LockClosedOutline },
-  { key: 'memory', label: '记忆', icon: BookOutline },
+  { key: 'memory', label: '长期记忆', icon: BookOutline },
   { key: 'knowledge', label: '知识库', icon: LibraryOutline },
   { key: 'mcp', label: 'MCP', icon: GitNetworkOutline },
   { key: 'voice', label: '语音', icon: MicOutline },
