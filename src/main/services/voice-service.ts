@@ -2,6 +2,7 @@ import { IpcService } from 'electron-ipc-service'
 import { db } from '../database'
 import { createLogger } from '../utils/log'
 import { encryptSecret, decryptSecret } from '../utils/safe-key'
+import type { SettingKey } from '@shared/setting-keys'
 import {
   SETTING_VOICE_API_KEY,
   SETTING_VOICE_REGION,
@@ -51,7 +52,7 @@ function variantStyle(style: string, idx: number): string {
 }
 
 /** 读取设置项并做类型收窄（settings 表存 JSON，可能缺失或类型漂移）。 */
-function getSetting<T>(key: string, fallback: T): T {
+function getSetting<T>(key: SettingKey, fallback: T): T {
   const v = db.getSetting<unknown>(key)
   return v === undefined || v === null ? fallback : (v as T)
 }

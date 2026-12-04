@@ -1,3 +1,4 @@
+import { SETTING_KEYS } from '@shared/setting-keys'
 import { db } from '../../database'
 import { createLogger } from '../../utils/log'
 import { encryptSecret, decryptSecret } from '../../utils/safe-key'
@@ -11,7 +12,7 @@ const log = createLogger('webSearch')
  */
 
 /** settings 表中存储 Tavily API Key 的 key。 */
-export const SETTING_WEB_SEARCH_API_KEY = 'webSearchApiKey'
+export const SETTING_WEB_SEARCH_API_KEY = SETTING_KEYS.webSearchApiKey
 
 /** 是否已配置 Tavily API Key（renderer 状态展示用）。 */
 export function hasWebSearchApiKey(): boolean {

@@ -1,3 +1,4 @@
+import { SETTING_KEYS } from '@shared/setting-keys'
 import type { AgentEvent } from '@earendil-works/pi-agent-core'
 export type {
   ModelConfigSource,
@@ -140,13 +141,13 @@ export type InteractionRequest =
  * 开启后危险工具（write_file / edit_file / bash / install_skill）免确认直接放行；
  * 破坏性命令（deny 兜底）不受覆盖，始终人工确认。permission 钩子实时读取，改后下一轮立即生效。
  */
-export const SETTING_PERMISSION_AUTO_APPROVE = 'permission.autoApprove'
+export const SETTING_PERMISSION_AUTO_APPROVE = SETTING_KEYS.permissionAutoApprove
 
 /**
  * settings 表中存储的「工具确认超时」key（秒，默认 60）。
  * 等待用户确认的最长时间，超时自动拒绝；0 = 一直等待。permission 钩子实时读取。
  */
-export const SETTING_PERMISSION_TIMEOUT_SEC = 'permission.timeoutSec'
+export const SETTING_PERMISSION_TIMEOUT_SEC = SETTING_KEYS.permissionTimeoutSec
 
 /** 工具确认超时默认值（秒）。 */
 export const DEFAULT_PERMISSION_TIMEOUT_SEC = 60
@@ -165,14 +166,14 @@ export const DEFAULT_PERMISSION_TIMEOUT_SEC = 60
  *   XML 文本格式调工具而无法执行，详见 VOICE_MODE_INSTRUCTION 注释）
  * - toolPhrases：工具调用开始时是否播报口语化提示语（如「我执行一下命令」）
  */
-export const SETTING_VOICE_API_KEY = 'voice.apiKey'
-export const SETTING_VOICE_REGION = 'voice.region'
-export const SETTING_VOICE_LANGUAGE = 'voice.language'
-export const SETTING_VOICE_TTS_VOICE = 'voice.ttsVoice'
-export const SETTING_VOICE_TTS_STYLE = 'voice.ttsStyle'
-export const SETTING_VOICE_SILENCE_SEC = 'voice.silenceSec'
-export const SETTING_VOICE_FAST_CHANNEL = 'voice.fastChannel'
-export const SETTING_VOICE_TOOL_PHRASES = 'voice.toolPhrases'
+export const SETTING_VOICE_API_KEY = SETTING_KEYS.voiceApiKey
+export const SETTING_VOICE_REGION = SETTING_KEYS.voiceRegion
+export const SETTING_VOICE_LANGUAGE = SETTING_KEYS.voiceLanguage
+export const SETTING_VOICE_TTS_VOICE = SETTING_KEYS.voiceTtsVoice
+export const SETTING_VOICE_TTS_STYLE = SETTING_KEYS.voiceTtsStyle
+export const SETTING_VOICE_SILENCE_SEC = SETTING_KEYS.voiceSilenceSec
+export const SETTING_VOICE_FAST_CHANNEL = SETTING_KEYS.voiceFastChannel
+export const SETTING_VOICE_TOOL_PHRASES = SETTING_KEYS.voiceToolPhrases
 
 /** MiMo 语音接入区域：cn = Token Plan 中国大陆，global = 全球 API。 */
 export type VoiceRegion = 'cn' | 'global'
@@ -308,18 +309,18 @@ export function parseModelKey(raw: string | null | undefined): ModelKey | null {
 }
 
 /** settings 表中存储的「上次使用模型」key（语义：新建会话沿用此项）。 */
-export const SETTING_DEFAULT_MODEL = 'defaultModel'
-export const SETTING_DEFAULT_SYSTEM_PROMPT = 'defaultSystemPrompt'
+export const SETTING_DEFAULT_MODEL = SETTING_KEYS.defaultModel
+export const SETTING_DEFAULT_SYSTEM_PROMPT = SETTING_KEYS.defaultSystemPrompt
 /** settings 表中存储的「上次使用思考级别」key（语义：新建会话继承最近一次手动选择）。 */
-export const SETTING_DEFAULT_THINKING_LEVEL = 'defaultThinkingLevel'
+export const SETTING_DEFAULT_THINKING_LEVEL = SETTING_KEYS.defaultThinkingLevel
 
 /** settings 表中存储的「关闭窗口时最小化到托盘」key（默认关闭：关窗即退出/关闭）。 */
-export const SETTING_CLOSE_TO_TRAY = 'window.closeToTray'
+export const SETTING_CLOSE_TO_TRAY = SETTING_KEYS.closeToTray
 
 /** 全局快捷键：是否启用（默认启用，用户可在设置中关闭）。 */
-export const SETTING_GLOBAL_SHORTCUT_ENABLED = 'shortcut.enabled'
+export const SETTING_GLOBAL_SHORTCUT_ENABLED = SETTING_KEYS.globalShortcutEnabled
 /** 全局快捷键：呼出/隐藏主窗口的组合键（Electron Accelerator 字符串）。 */
-export const SETTING_GLOBAL_SHORTCUT_ACCELERATOR = 'shortcut.accelerator'
+export const SETTING_GLOBAL_SHORTCUT_ACCELERATOR = SETTING_KEYS.globalShortcutAccelerator
 /**
  * 默认全局快捷键：Ctrl/⌘ + Shift + Space。
  * 避开常见冲突：⌘Space/Option+Space（macOS 聚焦搜索、输入法）、Ctrl+Space（中文输入法切换）、
@@ -331,12 +332,12 @@ export const DEFAULT_GLOBAL_SHORTCUT_ENABLED = true
 /** 标题栏模式：native = 平台原生（macOS 红绿灯 / Windows·Linux 系统标题栏）；custom = 自绘标题栏。 */
 export type TitleBarMode = 'custom' | 'native'
 /** settings 表中存储的「标题栏模式」key（默认 native：优先使用当前平台的原生窗口栏）。 */
-export const SETTING_TITLE_BAR_MODE = 'window.titleBarMode'
+export const SETTING_TITLE_BAR_MODE = SETTING_KEYS.titleBarMode
 
 /** 主题模式：对齐 nativeTheme.themeSource（light / dark / system）。 */
 export type ThemeMode = 'light' | 'dark' | 'system'
 /** settings 表中存储的「主题模式」key（默认 system）。主进程以此为唯一真源驱动 nativeTheme。 */
-export const SETTING_THEME_MODE = 'appearance.theme'
+export const SETTING_THEME_MODE = SETTING_KEYS.themeMode
 
 /** 设置窗口可导航的 tab 键（与 SettingsView.navItems 的 key 一一对应）。 */
 export type SettingsTabKey =
@@ -358,7 +359,7 @@ export type SettingsTabKey =
 /** settings 表中存储的「设置窗口当前激活 tab」key：打开设置窗口时恢复上次位置；
  * 跨窗口导航（如「管理工作区」）也先写入该值，渲染层挂载时读取，
  * 避免推送事件早于监听器注册而丢失（首次创建设置窗口时）。 */
-export const SETTING_SETTINGS_TAB = 'ui.settingsTab'
+export const SETTING_SETTINGS_TAB = SETTING_KEYS.settingsTab
 
 /** 设置窗口合法 tab 键集合（settings 白名单校验 / 渲染层恢复用）。 */
 export const SETTINGS_TAB_KEYS: SettingsTabKey[] = [
@@ -379,35 +380,35 @@ export const SETTINGS_TAB_KEYS: SettingsTabKey[] = [
 ]
 
 /** settings 表中存储的「桌面通知」开关 key（默认开启；关闭后不弹系统通知）。 */
-export const SETTING_NOTIFICATIONS_ENABLED = 'notificationsEnabled'
+export const SETTING_NOTIFICATIONS_ENABLED = SETTING_KEYS.notificationsEnabled
 
 /** settings 表中存储的「启动时自动检查更新」开关 key（默认开启；仅打包版生效）。 */
-export const SETTING_AUTO_UPDATE_ENABLED = 'autoUpdate.enabled'
+export const SETTING_AUTO_UPDATE_ENABLED = SETTING_KEYS.autoUpdateEnabled
 
 /** settings 表中存储的「长期记忆」开关 key（控制记忆工具可用性；记忆注入不受影响，默认开启）。 */
-export const SETTING_MEMORY_ENABLED = 'memoryEnabled'
+export const SETTING_MEMORY_ENABLED = SETTING_KEYS.memoryEnabled
 
 /** settings 表中存储的「本地技能」总开关 key（技能工具注入，默认开启）。 */
-export const SETTING_SKILLS_ENABLED = 'skillsEnabled'
+export const SETTING_SKILLS_ENABLED = SETTING_KEYS.skillsEnabled
 
 /** settings 表中存储的「知识库」总开关 key（知识库检索工具注入，默认开启）。 */
-export const SETTING_KB_ENABLED = 'kbEnabled'
+export const SETTING_KB_ENABLED = SETTING_KEYS.kbEnabled
 
 /** settings 表中存储的「消息搜索」总开关 key（历史消息搜索工具注入，默认关闭）。 */
-export const SETTING_MESSAGE_SEARCH_ENABLED = 'messageSearchEnabled'
+export const SETTING_MESSAGE_SEARCH_ENABLED = SETTING_KEYS.messageSearchEnabled
 
 /** settings 表中存储的「知识库 embedding 配置」key（JSON，见 knowledge-service 的 KbEmbeddingSettings）。 */
-export const SETTING_KB_EMBEDDING_CONFIG = 'kb.embeddingConfig'
+export const SETTING_KB_EMBEDDING_CONFIG = SETTING_KEYS.kbEmbeddingConfig
 
 /** settings 表中存储的「单次 run 最大轮次」key（防工具死循环，默认 DEFAULT_MAX_TURNS_PER_RUN）。 */
-export const SETTING_MAX_TURNS_PER_RUN = 'maxTurnsPerRun'
+export const SETTING_MAX_TURNS_PER_RUN = SETTING_KEYS.maxTurnsPerRun
 
 /**
  * settings 表中存储的「自动压缩」开关与阈值 key：
  * 发送消息前估算未压缩上下文的 token 量，达到模型窗口的阈值百分比时静默摘要旧历史。
  */
-export const SETTING_AUTO_COMPRESS_ENABLED = 'autoCompressEnabled'
-export const SETTING_AUTO_COMPRESS_THRESHOLD = 'autoCompressThreshold'
+export const SETTING_AUTO_COMPRESS_ENABLED = SETTING_KEYS.autoCompressEnabled
+export const SETTING_AUTO_COMPRESS_THRESHOLD = SETTING_KEYS.autoCompressThreshold
 
 /** 自动压缩默认值：开启，未压缩上下文达到窗口 75% 时触发。 */
 export const DEFAULT_AUTO_COMPRESS_ENABLED = true
@@ -446,23 +447,23 @@ export const SKILL_SOURCE_LABELS: Record<InstalledSkillSource, string> = {
 }
 
 /** settings 表中存储的「技能搜索数据源」key。 */
-export const SETTING_FIND_SKILL_SOURCE = 'findSkillSource'
+export const SETTING_FIND_SKILL_SOURCE = SETTING_KEYS.findSkillSource
 
 /** settings 表中存储的「欢迎页最近一批 AI 建议」key（string[]）。
  * 新会话优先展示该批建议（跨会话/重启复用），点「换一批」才重新生成并覆盖。
  */
-export const SETTING_WELCOME_SUGGESTIONS = 'welcomeSuggestions'
+export const SETTING_WELCOME_SUGGESTIONS = SETTING_KEYS.welcomeSuggestions
 
 /** settings 表中存储的「agent.md 注入上限」key（字符数，正整数）。
  * 仅限制注入系统提示词的常驻摘要长度；agent.md 文件本身不受限，完整内容由 Agent 按需 read_file。
  */
-export const SETTING_AGENT_MD_INJECTION_CHARS = 'agent.agentMdInjectionChars'
+export const SETTING_AGENT_MD_INJECTION_CHARS = SETTING_KEYS.agentMdInjectionChars
 
 /** settings 表中存储的「bash 工具额外环境变量」key（Record<string, string>）。
  * 用户手动配置、独立于 shell 环境的变量；bash 子进程最终环境 =
  * 应用自身 process.env < 自动抓取的 shell 环境（getShellEnv） < 此处手动配置。
  */
-export const SETTING_AGENT_ENV = 'agent.env'
+export const SETTING_AGENT_ENV = SETTING_KEYS.agentEnv
 
 // ==================== 沙箱（bash Sandbox Runtime）====================
 
@@ -475,10 +476,10 @@ export const SETTING_AGENT_ENV = 'agent.env'
  * - networkAllowlist：域名白名单（srt 代理执行，默认拒全；开启沙箱后按此名单放行，
  *   内置一组常用开发站点兜底，可按需增删）
  */
-export const SETTING_SANDBOX_ENABLED = 'sandbox.enabled'
-export const SETTING_SANDBOX_WRITABLE_ROOTS = 'sandbox.writableRoots'
-export const SETTING_SANDBOX_DENY_READ_ROOTS = 'sandbox.denyReadRoots'
-export const SETTING_SANDBOX_NETWORK_ALLOWLIST = 'sandbox.networkAllowlist'
+export const SETTING_SANDBOX_ENABLED = SETTING_KEYS.sandboxEnabled
+export const SETTING_SANDBOX_WRITABLE_ROOTS = SETTING_KEYS.sandboxWritableRoots
+export const SETTING_SANDBOX_DENY_READ_ROOTS = SETTING_KEYS.sandboxDenyReadRoots
+export const SETTING_SANDBOX_NETWORK_ALLOWLIST = SETTING_KEYS.sandboxNetworkAllowlist
 
 /**
  * settings 表中存储的「沙箱提权通道」总开关 key（boolean，默认开启）。
@@ -486,7 +487,7 @@ export const SETTING_SANDBOX_NETWORK_ALLOWLIST = 'sandbox.networkAllowlist'
  * 不提供任何提权入口（面向高安全 / 企业场景，对齐 Claude 的 allowUnsandboxedCommands）。
  * 该开关永远无法让「跳过工具确认 / 计划已批准」自动放行提权（见 permission.ts 红线）。
  */
-export const SETTING_SANDBOX_ESCALATION_ENABLED = 'sandbox.escalationEnabled'
+export const SETTING_SANDBOX_ESCALATION_ENABLED = SETTING_KEYS.sandboxEscalationEnabled
 
 /** 沙箱提权通道默认开启（关闭 = 恢复「越界直接硬拒」的严格行为）。 */
 export const DEFAULT_SANDBOX_ESCALATION_ENABLED = true
@@ -512,7 +513,7 @@ export const SANDBOX_DEFAULT_NETWORK_ALLOWLIST: string[] = [
  * settings 表中存储的「MCP 工具调用次数」key（Record<"serverId::tool", number>）。
  * 供 mcp_tools 目录按使用热度排序（无记录时按名称/描述相关度排序），仅 main 侧读写。
  */
-export const SETTING_MCP_TOOL_USAGE = 'mcp.toolUsage'
+export const SETTING_MCP_TOOL_USAGE = SETTING_KEYS.mcpToolUsage
 
 /** 未配置时的默认数据源。 */
 export const DEFAULT_FIND_SKILL_SOURCE: FindSkillSource = 'byte'
@@ -702,7 +703,7 @@ function platformName(p: string): string {
  * settings 表中存储的工具启用状态 key。
  * 值为 Record<toolName, boolean>，仅记录用户显式覆盖；未记录的工具走默认值。
  */
-export const SETTING_ENABLED_TOOLS = 'enabledTools'
+export const SETTING_ENABLED_TOOLS = SETTING_KEYS.enabledTools
 
 /** 工具信息（renderer 工具开关 UI 用，不含工具实现，避免跨进程类型耦合）。 */
 export interface ToolInfo {

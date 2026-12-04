@@ -2,6 +2,7 @@ import type { DatabaseSync } from 'node:sqlite'
 import type { SettingRow } from './types'
 import { isThemeColorKey } from '../infra/theme-palettes'
 import { isValidAccelerator } from '@shared/accelerator'
+import { type SettingKey } from '@shared/setting-keys'
 import {
   SETTINGS_TAB_KEYS,
   SETTING_GLOBAL_SHORTCUT_ACCELERATOR,
@@ -20,10 +21,12 @@ import {
 
 /**
  * settings 表写入白名单 + 值类型校验。
- * key 与各模块导出的常量一一对应（agent/types.ts、window-service.ts、web-search-config.ts），
- * 集中注册防止拼写错误 / 意外 key 写脏数据；未知 key 或类型不符直接抛错拒绝写入。
+ *
+ * 类型是 `Record<SettingKey, Validator>`：key 清单来自 `@shared/setting-keys` 这个唯一真源，
+ * 因此**少写一个 key 或写错 key 都无法通过 typecheck**，不必再靠「记得去注册」。
+ * 运行时仍保留未知 key 抛错，用于兜住跨进程传入的非法字符串（IPC 无类型约束）。
  */
-const SETTING_VALIDATORS: Record<string, (v: unknown) => boolean> = {
+const SETTING_VALIDATORS: Record<SettingKey, (v: unknown) => boolean> = {
   /** 上次使用模型（ModelKey 的 JSON 字符串，见 formatModelKey）。 */
   defaultModel: (v) => typeof v === 'string',
   defaultSystemPrompt: (v) => typeof v === 'string',
@@ -139,17 +142,17 @@ export function isRegisteredSettingKey(key: string): boolean {
 
 /** 设置项域 API（index.ts 组装进 db 门面）。 */
 export interface SettingsApi {
-  getSetting<T = unknown>(key: string): T | undefined
+  getSetting<T = unknown>(key: SettingKey): T | undefined
   /** 批量读取：一次 SQL 取回多个 key，降低渲染层冷启动的 IPC 往返次数。 */
-  getSettings(keys: string[]): Record<string, unknown>
-  setSetting(key: string, value: unknown): void
-  deleteSetting(key: string): void
+  getSettings(keys: SettingKey[]): Record<string, unknown>
+  setSetting(key: SettingKey, value: unknown): void
+  deleteSetting(key: SettingKey): void
 }
 
 /** 设置项（JSON 值）读写。 */
 export function createSettingsApi(db: DatabaseSync): SettingsApi {
   return {
-    getSetting<T = unknown>(key: string): T | undefined {
+    getSetting<T = unknown>(key: SettingKey): T | undefined {
       const row = db.prepare('SELECT * FROM settings WHERE key = ?').get(key) as unknown as
         | SettingRow
         | undefined
@@ -157,7 +160,7 @@ export function createSettingsApi(db: DatabaseSync): SettingsApi {
       return JSON.parse(row.value) as T
     },
 
-    getSettings(keys: string[]): Record<string, unknown> {
+    getSettings(keys: SettingKey[]): Record<string, unknown> {
       const result: Record<string, unknown> = {}
       if (keys.length === 0) return result
       const placeholders = keys.map(() => '?').join(', ')
@@ -169,10 +172,16 @@ export function createSettingsApi(db: DatabaseSync): SettingsApi {
       return result
     },
 
-    setSetting(key: string, value: unknown): void {
-      const validate = SETTING_VALIDATORS[key]
+    setSetting(key: SettingKey, value: unknown): void {
+      // 类型层已保证 key 来自 SETTING_KEYS，但 IPC 传入的是未经类型检查的字符串，
+      // 这里仍按 string 索引并保留未知 key 抛错（跨版本 / 手写 IPC 调用的兜底）。
+      const validate = (
+        SETTING_VALIDATORS as Record<string, ((v: unknown) => boolean) | undefined>
+      )[key]
       if (!validate) {
-        throw new Error(`未知的设置项: ${key}（如需新增请先在 SETTING_VALIDATORS 注册）`)
+        throw new Error(
+          `未知的设置项: ${key}（如需新增请先在 @shared/setting-keys 登记并补校验规则）`
+        )
       }
       if (!validate(value)) {
         throw new Error(`设置项值非法: ${key}=${JSON.stringify(value)}`)
@@ -184,7 +193,7 @@ export function createSettingsApi(db: DatabaseSync): SettingsApi {
       ).run(key, JSON.stringify(value))
     },
 
-    deleteSetting(key: string): void {
+    deleteSetting(key: SettingKey): void {
       db.prepare('DELETE FROM settings WHERE key = ?').run(key)
     }
   }

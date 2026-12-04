@@ -21,6 +21,7 @@ import {
 } from '../agent/context/attachment'
 import { extractMessageText } from '@shared/message-text'
 import { parseSessionTransfer, type TransferMessage } from '@shared/session-transfer'
+import type { SettingKey } from '@shared/setting-keys'
 import { sessionToHtml } from './session-html'
 import { createLogger } from '../utils/log'
 import type {
@@ -452,7 +453,7 @@ export class DbService extends IpcService {
   // 注意：模型配置与加密 key 不在此暴露，由 src/main/agent/model-config.ts
   // 直接使用 db 单例操作，避免渲染进程接触加密后的 key。
 
-  getSetting<T = unknown>(key: string): T | undefined {
+  getSetting<T = unknown>(key: SettingKey): T | undefined {
     return db.getSetting<T>(key)
   }
 
@@ -461,18 +462,18 @@ export class DbService extends IpcService {
    * 渲染层冷启动加载设置时避免逐项 await 造成的多次跨进程往返。
    * 返回仅含「库中已存在」key 的映射，调用方按需对缺失项做默认值兜底。
    */
-  getSettings(keys: string[]): Record<string, unknown> {
+  getSettings(keys: SettingKey[]): Record<string, unknown> {
     return db.getSettings(keys)
   }
 
-  setSetting(key: string, value: unknown): void {
+  setSetting(key: SettingKey, value: unknown): void {
     db.setSetting(key, value)
     // 广播设置变更到全部窗口：多窗口下各窗口的设置 store 需同步刷新
     //（如模型配置/权限/记忆开关变更后，其他工作区窗口立即生效）。
     rendererClient.settingsSync.settingChanged({ key, value })
   }
 
-  deleteSetting(key: string): void {
+  deleteSetting(key: SettingKey): void {
     db.deleteSetting(key)
   }
 

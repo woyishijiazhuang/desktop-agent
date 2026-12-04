@@ -1,3 +1,4 @@
+import { SETTING_KEYS } from '@shared/setting-keys'
 import { BaseWindow, WebContentsView, nativeTheme, screen, shell } from 'electron'
 import type { BrowserWindow, WebContents } from 'electron'
 import { join } from 'path'
@@ -21,10 +22,10 @@ import {
 const log = createLogger('window')
 
 /** 窗口置顶偏好设置键（settings 表，见 setAlwaysOnTop）。 */
-export const SETTING_ALWAYS_ON_TOP = 'window.alwaysOnTop'
+export const SETTING_ALWAYS_ON_TOP = SETTING_KEYS.alwaysOnTop
 
 /** 上次退出时处于打开状态的工作区窗口（string[]，启动时据此恢复）。 */
-export const SETTING_OPEN_WORKSPACES = 'workspace.openWindows'
+export const SETTING_OPEN_WORKSPACES = SETTING_KEYS.openWorkspaces
 
 /**
  * BaseWindow + 双 WebContentsView 架构的多窗口管理器。

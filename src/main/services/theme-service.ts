@@ -1,3 +1,4 @@
+import { SETTING_KEYS } from '@shared/setting-keys'
 import { IpcService } from 'electron-ipc-service'
 import { nativeTheme } from 'electron'
 import { db } from '../database'
@@ -18,7 +19,7 @@ const log = createLogger('theme')
 export const DEFAULT_THEME_MODE: ThemeMode = 'system'
 
 /** 全局默认主题色设置键（settings 表；工作区未自定义主题色时跟随）。 */
-export const SETTING_THEME_COLOR = 'appearance.themeColor'
+export const SETTING_THEME_COLOR = SETTING_KEYS.themeColor
 
 function isThemeMode(v: unknown): v is ThemeMode {
   return v === 'light' || v === 'dark' || v === 'system'

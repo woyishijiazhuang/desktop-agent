@@ -102,6 +102,16 @@ pnpm dev
 | `pnpm build`                                   | 类型检查 + 构建产物到 `out/`             |
 | `pnpm build:win` / `build:mac` / `build:linux` | 打包对应平台安装包                       |
 
+### 新增设置项
+
+设置键的唯一真源是 `src/shared/setting-keys.ts`，校验表类型为 `Record<SettingKey, Validator>`，**漏登记会直接编译失败**，不再依赖「记得去注册白名单」：
+
+1. 在 `SETTING_KEYS` 里加一条：属性名用语义化 camelCase，值才是落库字符串（既有键的值不要改动，避免破坏已存数据）
+2. 在 `src/main/database/settings.ts` 的 `SETTING_VALIDATORS` 里补一行校验规则 —— 漏写会报 `Property ... is missing in type ...`
+3. 使用处从真源派生：`export const SETTING_FOO = SETTING_KEYS.foo` —— 直接手写字符串字面量会在 `setSetting` / `getSetting` 调用处报 `not assignable to parameter of type 'SettingKey'`
+
+运行时仍保留未知键与值类型校验，用于兜住 IPC 跨进程传入的非法字符串。`pnpm test` 里的守卫测试会额外断言「键清单无重复、所有常量均派生自真源」。
+
 ### 构建
 
 ```bash

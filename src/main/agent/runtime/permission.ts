@@ -1,3 +1,4 @@
+import { SETTING_KEYS } from '@shared/setting-keys'
 import type { BeforeToolCallContext, BeforeToolCallResult } from '@earendil-works/pi-agent-core'
 import { dirname } from 'node:path'
 import { rendererClient } from '../../infra/render-client'
@@ -60,7 +61,7 @@ const log = createLogger('permission')
 const DANGEROUS_TOOLS = new Set(['write_file', 'edit_file', 'bash', 'install_skill', 'mcp_call'])
 
 /** settings 表中存储的 bash 持久白名单 key（值为 string[]，按词级前缀匹配）。 */
-export const SETTING_BASH_ALLOWLIST = 'bashAllowlist'
+export const SETTING_BASH_ALLOWLIST = SETTING_KEYS.bashAllowlist
 
 /**
  * 内置只读命令集合（命中且为简单命令时自动放行）。
