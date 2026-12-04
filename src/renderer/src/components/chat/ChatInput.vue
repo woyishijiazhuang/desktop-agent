@@ -21,7 +21,8 @@ import {
   MicOutline,
   MicOffOutline,
   ListOutline,
-  AlbumsOutline
+  AlbumsOutline,
+  BulbOutline
 } from '@vicons/ionicons5'
 import {
   useChatStore,
@@ -372,6 +373,50 @@ function onKeydown(e: KeyboardEvent): void {
     @dragleave.prevent="dragOver = false"
     @drop="onDrop"
   >
+    <!-- 待发送附件预览：图片缩略图 / 文本文件 chip，可单独移除 -->
+    <div v-if="attachments.length > 0" class="composer__attachments">
+      <div v-for="att in attachments" :key="att.id" class="composer__attachment">
+        <img
+          v-if="att.kind === 'image' && att.dataUrl"
+          :src="att.dataUrl"
+          class="composer__attachment-img"
+          alt=""
+        />
+        <NIcon v-else class="composer__attachment-icon"><DocumentTextOutline /></NIcon>
+        <span class="composer__attachment-name" :title="att.name">{{ att.name }}</span>
+        <button
+          class="composer__attachment-remove"
+          type="button"
+          title="移除附件"
+          @click="removeAttachment(att.id)"
+        >
+          <NIcon :size="12"><CloseOutline /></NIcon>
+        </button>
+      </div>
+    </div>
+
+    <!-- 待发送附件预览：图片缩略图 / 文本文件 chip，可单独移除 -->
+    <div v-if="attachments.length > 0" class="composer__attachments">
+      <div v-for="att in attachments" :key="att.id" class="composer__attachment">
+        <img
+          v-if="att.kind === 'image' && att.dataUrl"
+          :src="att.dataUrl"
+          class="composer__attachment-img"
+          alt=""
+        />
+        <NIcon v-else class="composer__attachment-icon"><DocumentTextOutline /></NIcon>
+        <span class="composer__attachment-name" :title="att.name">{{ att.name }}</span>
+        <button
+          class="composer__attachment-remove"
+          type="button"
+          title="移除附件"
+          @click="removeAttachment(att.id)"
+        >
+          <NIcon :size="12"><CloseOutline /></NIcon>
+        </button>
+      </div>
+    </div>
+
     <!-- 待发送技能预览：已选技能 chip，可单独移除 -->
     <div v-if="selectedSkills.length > 0" class="composer__skills">
       <NTag
@@ -398,28 +443,6 @@ function onKeydown(e: KeyboardEvent): void {
       </NTag>
     </div>
 
-    <!-- 待发送附件预览：图片缩略图 / 文本文件 chip，可单独移除 -->
-    <div v-if="attachments.length > 0" class="composer__attachments">
-      <div v-for="att in attachments" :key="att.id" class="composer__attachment">
-        <img
-          v-if="att.kind === 'image' && att.dataUrl"
-          :src="att.dataUrl"
-          class="composer__attachment-img"
-          alt=""
-        />
-        <NIcon v-else class="composer__attachment-icon"><DocumentTextOutline /></NIcon>
-        <span class="composer__attachment-name" :title="att.name">{{ att.name }}</span>
-        <button
-          class="composer__attachment-remove"
-          type="button"
-          title="移除附件"
-          @click="removeAttachment(att.id)"
-        >
-          <NIcon :size="12"><CloseOutline /></NIcon>
-        </button>
-      </div>
-    </div>
-
     <NInput
       v-model:value="text"
       class="composer__input"
@@ -435,9 +458,10 @@ function onKeydown(e: KeyboardEvent): void {
       @paste="onPaste"
     />
 
-    <!-- 底部工具条：附件 + 模型选择 + 思考控制（左）+ 发送 / 中止（右） -->
+    <!-- 底部工具条：三段——
+         ① 怎么发（附件 / 技能 / 语音）② 谁来答（模型 · 思考，合成一颗引擎胶囊）③ 发出去（视图 / 发送） -->
     <div class="composer__bar">
-      <div class="composer__left">
+      <div class="composer__tools">
         <input
           ref="fileInputRef"
           type="file"
@@ -446,12 +470,55 @@ function onKeydown(e: KeyboardEvent): void {
           accept="image/*,.txt,.md,.json,.js,.ts,.py,.html,.css,.xml,.csv,.log,.yml,.yaml,.ini,.toml,.docx,.pdf,.xlsx,.pptx"
           @change="onFileInputChange"
         />
+        <!-- 添加图片/文件：最高频的输入辅助，保留在工具条一级 -->
+        <NButton
+          quaternary
+          circle
+          size="small"
+          class="composer__tool"
+          :title="
+            imageDisabled ? '当前模型不支持图片，请切换支持多模态的模型' : '添加图片或文本文件'
+          "
+          :disabled="isBusy || imageDisabled"
+          @click="fileInputRef?.click()"
+        >
+          <template #icon>
+            <NIcon :size="17"><ImageOutline /></NIcon>
+          </template>
+        </NButton>
+        <!-- 技能选择：点按钮展开已启用技能，多选 chips；点击已选项可取消。
+             技能总开关关闭（settings.skillsEnabled）时禁用，与 Agent 工具注入保持一致。
+             无可选技能时不展开空下拉，点击给出引导提示 -->
+        <NDropdown
+          :options="skillOptions"
+          :render-label="renderSkillLabel"
+          trigger="click"
+          :disabled="isBusy || !settings.skillsEnabled || skillOptions.length === 0"
+          placement="top-start"
+          @select="onSkillSelect"
+          @update:show="onSkillMenuShow"
+        >
+          <NButton
+            quaternary
+            circle
+            size="small"
+            class="composer__tool"
+            :class="{ 'composer__tool--on': selectedSkills.length > 0 }"
+            title="选择技能（点击已选项可取消）"
+            :disabled="isBusy || !settings.skillsEnabled"
+            @click="onSkillButtonClick"
+          >
+            <template #icon>
+              <NIcon :size="17"><ExtensionPuzzleOutline /></NIcon>
+            </template>
+          </NButton>
+        </NDropdown>
         <!-- 语音对话开关：点击一次开启持续对话（VAD 断句 + 自动朗读，可打断） -->
         <NButton
           quaternary
           circle
           size="small"
-          class="composer__voice"
+          class="composer__tool composer__voice"
           :class="{ 'composer__voice--active': voice.phase.value !== 'off' }"
           :title="
             voice.phase.value !== 'off'
@@ -477,47 +544,11 @@ function onKeydown(e: KeyboardEvent): void {
         >
           {{ VOICE_PHASE_LABELS[voice.phase.value] }}
         </span>
-        <NButton
-          quaternary
-          circle
-          size="small"
-          class="composer__attach"
-          :title="
-            imageDisabled ? '当前模型不支持图片，请切换支持多模态的模型' : '添加图片或文本文件'
-          "
-          :disabled="isBusy || imageDisabled"
-          @click="fileInputRef?.click()"
-        >
-          <template #icon>
-            <NIcon><ImageOutline /></NIcon>
-          </template>
-        </NButton>
-        <!-- 技能选择：点按钮展开已启用技能，多选 chips；点击已选项可取消。
-             技能总开关关闭（settings.skillsEnabled）时禁用，与 Agent 工具注入保持一致。
-             无可选技能时不展开空下拉，点击给出引导提示 -->
-        <NDropdown
-          :options="skillOptions"
-          :render-label="renderSkillLabel"
-          trigger="click"
-          :disabled="isBusy || !settings.skillsEnabled || skillOptions.length === 0"
-          placement="top-start"
-          @select="onSkillSelect"
-          @update:show="onSkillMenuShow"
-        >
-          <NButton
-            quaternary
-            circle
-            size="small"
-            class="composer__attach"
-            title="选择技能（点击已选项可取消）"
-            :disabled="isBusy || !settings.skillsEnabled"
-            @click="onSkillButtonClick"
-          >
-            <template #icon>
-              <NIcon><ExtensionPuzzleOutline /></NIcon>
-            </template>
-          </NButton>
-        </NDropdown>
+      </div>
+
+      <!-- 引擎胶囊：谁来回答 + 用多深的思考。两者强相关（模型决定是否支持推理），
+           装进同一容器后一眼是「一组」，中间细线分隔而不是两个游离的下拉 -->
+      <div class="composer__engine" :class="{ 'composer__control--locked': isBusy }">
         <NSelect
           :value="modelValue"
           :options="modelOptions"
@@ -526,28 +557,32 @@ function onKeydown(e: KeyboardEvent): void {
           :bordered="false"
           placeholder="选择模型"
           class="composer__model"
-          :class="{ 'composer__control--locked': isBusy }"
           @update:value="onModelChange"
         />
-        <div
-          class="composer__thinking"
-          :class="{
-            'composer__thinking--disabled': thinkingDisabled,
-            'composer__control--locked': isBusy
-          }"
+        <span class="composer__engine-sep" aria-hidden="true" />
+        <NIcon
+          class="composer__engine-mark"
+          :class="{ 'composer__engine-mark--off': thinkingLevel === 'off' || thinkingDisabled }"
+          :size="13"
+          :title="thinkingDisabled ? '当前模型不支持推理' : '思考强度'"
         >
-          <span class="composer__thinking-label">思考</span>
-          <NSelect
-            :value="thinkingLevel"
-            :options="thinkingLevelOptions"
-            :disabled="thinkingDisabled"
-            size="small"
-            :bordered="false"
-            class="composer__thinking-level"
-            @update:value="onThinkingLevelChange"
-          />
-        </div>
-        <!-- 展示方式快捷切换：简约（过程折叠成一行工作摘要）/ 详细（每步一张卡） -->
+          <BulbOutline />
+        </NIcon>
+        <NSelect
+          :value="thinkingLevel"
+          :options="thinkingLevelOptions"
+          :disabled="thinkingDisabled"
+          size="small"
+          :bordered="false"
+          class="composer__thinking-level"
+          @update:value="onThinkingLevelChange"
+        />
+      </div>
+
+      <div class="composer__actions">
+        <span v-if="charCount !== null" class="composer__count">{{ charCount }}</span>
+        <!-- 展示方式快捷切换：简约（过程折叠成一行工作摘要）/ 详细（每步一张卡）。
+             属于「阅读视图」而非输入内容，放在发送侧、与输入控件分开 -->
         <NButton
           quaternary
           circle
@@ -567,9 +602,6 @@ function onKeydown(e: KeyboardEvent): void {
             </NIcon>
           </template>
         </NButton>
-      </div>
-      <div class="composer__right">
-        <span v-if="charCount !== null" class="composer__count">{{ charCount }}</span>
         <NButton
           v-if="!isBusy"
           class="composer__send"
@@ -638,19 +670,19 @@ function onKeydown(e: KeyboardEvent): void {
   box-shadow: 0 0 0 2px var(--primary-soft);
   background: var(--primary-soft);
 }
-/* 附件预览条 */
+/* 附件预览条（内容：紧贴输入框上方） */
 .composer__attachments {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  padding: 4px 4px 6px;
+  padding: 4px 4px 2px;
 }
-/* 技能选择 chips 条 */
+/* 技能 chips 条（修饰：贴工具条，与技能按钮呼应） */
 .composer__skills {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  padding: 4px 4px 2px;
+  padding: 2px 4px 4px;
 }
 .composer__skill {
   --n-color: color-mix(in srgb, var(--primary) 12%, transparent) !important;
@@ -743,18 +775,20 @@ function onKeydown(e: KeyboardEvent): void {
   background: var(--error-soft);
   color: var(--error);
 }
-.composer__attach {
+/* 工具按钮（附件 / 技能 / 语音）：同尺寸、同灰色，hover 才上主色 */
+.composer__tool {
   --n-size: 28px;
   color: var(--text-3);
 }
-.composer__attach:hover {
+.composer__tool:hover:not(:disabled) {
   color: var(--primary);
 }
-/* 语音对话开关：关闭态灰色；开启态主色填充 + 呼吸光环 */
-.composer__voice {
-  --n-size: 28px;
-  color: var(--text-3);
+/* 已选技能时按钮保留主色 + 淡底，提示「这条消息带了技能」 */
+.composer__tool--on {
+  color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 10%, transparent) !important;
 }
+/* 语音对话开关：开启态主色填充 + 呼吸光环 */
 .composer__voice:hover:not(.composer__voice--active) {
   color: var(--primary);
 }
@@ -777,6 +811,7 @@ function onKeydown(e: KeyboardEvent): void {
   display: inline-flex;
   align-items: center;
   gap: 5px;
+  padding-left: 4px;
   font-size: 12px;
   color: var(--text-2);
   user-select: none;
@@ -822,69 +857,90 @@ function onKeydown(e: KeyboardEvent): void {
   padding: 6px 0;
   line-height: 1.6;
 }
+/* 工具条三段：左「怎么发」/ 中「谁来答」/ 右「发出去」。
+   三段之间用留白隔开，不再把六个控件等距排成一条 */
 .composer__bar {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 8px;
-  padding: 4px 2px 0;
+  padding: 2px 0 0;
 }
-.composer__left {
+.composer__tools {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
+  gap: 4px;
+  flex-shrink: 0;
+}
+/* 引擎胶囊：模型 + 思考装进同一个浅底容器，中间 1px 竖线分隔，
+   让「谁回答 / 想多深」看起来是一组设置，而不是两个游离的下拉框 */
+.composer__engine {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: 0 1 auto;
   min-width: 0;
-  flex: 1;
-  overflow: hidden;
+  /* 与发送按钮同处「发送区」：这颗胶囊决定这条消息怎么发出去 */
+  margin-left: auto;
+  padding: 1px 4px;
+  border: 1px solid color-mix(in srgb, var(--text-3) 30%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text-3) 7%, var(--bg));
+}
+.composer__engine-sep {
+  width: 1px;
+  height: 12px;
+  flex-shrink: 0;
+  margin: 0 2px;
+  background: color-mix(in srgb, var(--text-3) 35%, transparent);
+}
+.composer__engine-mark {
+  margin-left: 5px;
+  flex-shrink: 0;
+  color: var(--text-2);
+}
+.composer__engine-mark--off {
+  opacity: 0.45;
 }
 .composer__model {
-  /* 可伸缩：空间不足时先压模型名，思考控制保持可读；空间充足时恢复 220 */
-  flex: 0 1 220px;
-  width: 220px;
-  min-width: 96px;
-  max-width: 220px;
+  /* 可伸缩：空间不足时先压模型名，思考控制保持可读 */
+  flex: 0 1 172px;
+  width: 172px;
+  min-width: 88px;
+  max-width: 172px;
 }
 /* 预览面板拖宽后聊天区变窄（容器查询按聊天主区宽度，不看窗口）：
-   收紧间距、隐藏「思考」文字标签、下拉收窄，避免底部工具条溢出到面板下 */
+   收紧间距、下拉收窄，避免底部工具条溢出到面板下 */
 @container chat-main (max-width: 520px) {
-  .composer__left {
+  .composer__bar {
     gap: 4px;
   }
-  .composer__thinking-label {
-    display: none;
+  .composer__tools {
+    gap: 0;
+  }
+  .composer__engine {
+    padding: 1px 2px;
   }
   .composer__thinking-level {
-    width: 64px;
+    width: 62px;
   }
   .composer__model {
-    /* 优先保证模型名可读：下拉至少留 120px，其余控件已压到最小 */
-    min-width: 120px;
+    /* 优先保证模型名可读：下拉至少留 88px，其余控件已压到最小 */
+    flex: 1 1 auto;
+    width: 110px;
+    min-width: 88px;
   }
   /* 选中值里的「多模态」标签在窄区隐藏（发送时仍会做能力校验），把宽度留给模型名 */
   .composer__model :deep(.model-option .n-tag) {
     display: none;
   }
 }
-/* 思考控制：标签 + 强度下拉（同设置页，含「关闭」） */
-.composer__thinking {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-.composer__thinking--disabled {
-  opacity: 0.55;
-}
 /* 忙碌时仅阻断点击，不改外观（不加禁用态样式） */
 .composer__control--locked {
   pointer-events: none;
 }
-.composer__thinking-label {
-  font-size: 12px;
-  color: var(--text-3);
-  user-select: none;
-}
 .composer__thinking-level {
-  width: 92px;
+  width: 78px;
+  flex-shrink: 0;
 }
 /* 统一内层控件聚焦表现（与容器一致：无外发光光环）：
    - 文字输入框：聚焦不做背景变色（亮/暗保持一致），无光晕
@@ -896,10 +952,21 @@ function onKeydown(e: KeyboardEvent): void {
   --n-color-focus: var(--n-color) !important;
   --n-box-shadow-focus: none !important;
 }
+.composer__model :deep(.n-base-selection-label),
+.composer__thinking-level :deep(.n-base-selection-label) {
+  /* naive 的 label 自带不透明底色，放在胶囊里会显出一块白斑，抹掉后胶囊才是一整颗 */
+  background-color: transparent !important;
+}
+.composer__model :deep(.n-base-selection-label),
+.composer__thinking-level :deep(.n-base-selection-label) {
+  /* naive 的 label 自带不透明底色，放在胶囊里会显出一块白斑，抹掉后胶囊才是一整颗 */
+  background-color: transparent !important;
+}
 .composer__model :deep(.n-base-selection),
 .composer__thinking-level :deep(.n-base-selection) {
-  --n-color-focus: color-mix(in srgb, var(--primary) 8%, var(--bg)) !important;
-  --n-color-active: color-mix(in srgb, var(--primary) 8%, var(--bg)) !important;
+  /* 胶囊本身已有底色：hover 不再叠一块矩形，只在展开（focus）时淡淡染色 */
+  --n-color-focus: color-mix(in srgb, var(--primary) 9%, var(--bg-soft)) !important;
+  --n-color-active: transparent !important;
   --n-box-shadow-focus: none !important;
 }
 /* select 选中值文字：默认更淡（--text-3，接近占位符），hover/聚焦时加深为 --text-2 提供反馈 */
@@ -913,11 +980,21 @@ function onKeydown(e: KeyboardEvent): void {
 .composer__thinking-level :deep(.n-base-selection--focus) {
   --n-text-color: var(--text-2) !important;
 }
-.composer__right {
+.composer__actions {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   flex-shrink: 0;
+  /* 视图切换属于「读」、发送属于「写」，与引擎胶囊之间多留一点气口 */
+  margin-left: 4px;
+}
+/* 视图切换（简约/详细）：阅读偏好，与输入控件分隔，尺寸同工具按钮 */
+.composer__density {
+  --n-size: 28px;
+  color: var(--text-3);
+}
+.composer__density:hover {
+  color: var(--primary);
 }
 .composer__count {
   font-size: 11px;
