@@ -56,6 +56,11 @@ function buildMenuOptions(): DropdownOption[] {
       key: 'export-json',
       icon: () => h(NIcon, null, { default: () => h(DownloadOutline) })
     },
+    {
+      label: '导出为单页 HTML（可分享）',
+      key: 'export-html',
+      icon: () => h(NIcon, null, { default: () => h(DownloadOutline) })
+    },
     { type: 'divider', key: 'd-undo' },
     {
       label: '撤销文件改动',

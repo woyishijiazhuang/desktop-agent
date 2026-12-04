@@ -21,6 +21,7 @@ import {
 } from '../agent/context/attachment'
 import { extractMessageText } from '@shared/message-text'
 import { parseSessionTransfer, type TransferMessage } from '@shared/session-transfer'
+import { sessionToHtml } from './session-html'
 import { createLogger } from '../utils/log'
 import type {
   Session,
@@ -95,8 +96,8 @@ export type {
   KbEmbeddingLog
 }
 
-/** 会话导出格式。 */
-export type SessionExportFormat = 'markdown' | 'json'
+/** 会话导出格式（html = 自包含单页，便于直接分享查看）。 */
+export type SessionExportFormat = 'markdown' | 'json' | 'html'
 
 /** 会话导入结果（渲染层据此提示与跳转）。 */
 export interface SessionImportResult {
@@ -332,37 +333,48 @@ export class DbService extends IpcService {
   // ==================== 会话导出 ====================
 
   /**
-   * 导出会话为 Markdown / JSON：弹系统保存对话框选择路径后写入文件。
+   * 导出会话为 Markdown / JSON / HTML：弹系统保存对话框选择路径后写入文件。
    * 返回保存路径；用户取消时返回 null。
    */
   async exportSession(sessionId: string, format: SessionExportFormat): Promise<string | null> {
     const session = db.getSession(sessionId)
     if (!session) throw new Error('会话不存在')
     const messages = db.listMessagesBySession(sessionId)
-    const ext = format === 'markdown' ? 'md' : 'json'
+    const ext = format === 'markdown' ? 'md' : format === 'json' ? 'json' : 'html'
+    const title =
+      format === 'markdown'
+        ? '导出会话为 Markdown'
+        : format === 'json'
+          ? '导出会话为 JSON'
+          : '导出会话为单页 HTML（可分享）'
+    const filters =
+      format === 'markdown'
+        ? [{ name: 'Markdown', extensions: ['md'] }]
+        : format === 'json'
+          ? [{ name: 'JSON', extensions: ['json'] }]
+          : [{ name: 'HTML', extensions: ['html'] }]
     const { canceled, filePath } = await dialog.showSaveDialog({
-      title: format === 'markdown' ? '导出会话为 Markdown' : '导出会话为 JSON',
+      title,
       defaultPath: `${sanitizeFilename(session.title)}-${yyyymmdd()}.${ext}`,
-      filters:
-        format === 'markdown'
-          ? [{ name: 'Markdown', extensions: ['md'] }]
-          : [{ name: 'JSON', extensions: ['json'] }]
+      filters
     })
     if (canceled || !filePath) return null
     const content =
       format === 'markdown'
         ? sessionToMarkdown(session, messages)
-        : JSON.stringify(
-            {
-              app: '桌面助手',
-              appVersion: app.getVersion(),
-              exportedAt: new Date().toISOString(),
-              session,
-              messages
-            },
-            null,
-            2
-          )
+        : format === 'html'
+          ? sessionToHtml(session, messages, { appVersion: app.getVersion() })
+          : JSON.stringify(
+              {
+                app: '桌面助手',
+                appVersion: app.getVersion(),
+                exportedAt: new Date().toISOString(),
+                session,
+                messages
+              },
+              null,
+              2
+            )
     await writeFile(filePath, content, 'utf-8')
     log.info('导出会话', { sessionId, format, filePath, messageCount: messages.length })
     return filePath

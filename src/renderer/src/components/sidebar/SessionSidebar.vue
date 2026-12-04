@@ -259,6 +259,7 @@ function onMenu(key: string, session: Session): void {
   else if (key === 'archive') void sessionStore.setArchived(session.id, !session.archived)
   else if (key === 'export-md') void onExport(session, 'markdown')
   else if (key === 'export-json') void onExport(session, 'json')
+  else if (key === 'export-html') void onExport(session, 'html')
   else if (key === 'rename') openRename(session)
   else if (key === 'delete') confirmDelete(session)
   else if (key === 'undo-files') confirmUndoFiles(session)
