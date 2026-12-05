@@ -821,7 +821,11 @@ watch(
            外层 scrollWrapRef 用于挂载后定位内部 .n-scrollbar-container（见 watch）。 -->
       <div ref="scrollWrapRef" class="message-list__scroll-wrap">
         <NScrollbar class="message-list__scroll">
-          <div :ref="setContentRef" class="message-list__content">
+          <div
+            :ref="setContentRef"
+            class="message-list__content"
+            :class="{ 'message-list__content--outline': outlineVisible }"
+          >
             <!-- 历史分页哨兵：上滚到顶部附近时自动加载更早消息（hasMore 时显示加载态） -->
             <div ref="sentinelRef" class="message-list__sentinel">
               <span v-if="chatStore.loadingOlder" class="message-list__sentinel-tip">
@@ -935,6 +939,12 @@ watch(
   /* 左右 16px 对称内边距：NScrollbar 的滚动条轨道是绝对定位悬浮叠加（不占布局），
    * 右侧留白保证轨道不会压住右对齐的用户头像；左留白保持对称 */
   padding: 24px 16px;
+}
+/* 有提问导航时，右侧多留一条槽位：刻度列贴边站，但不压字。
+ * 只能靠内边距让位——刻度列 18px 宽，右对齐的用户气泡又正好顶在内容右边缘，
+ * 靠给浮层设负 right 是躲不开的（那会跨到滚动条外侧、还压住最后几个字）。 */
+.message-list__content--outline {
+  padding-right: 44px;
 }
 /* 简约模式的工作条：与消息行取同一段垂直呼吸（.row 用 padding-bottom 26px） */
 .message-list__turn {

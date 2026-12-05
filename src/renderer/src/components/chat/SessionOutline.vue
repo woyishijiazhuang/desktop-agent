@@ -28,6 +28,25 @@ const collapsed = ref(localStorage.getItem(COLLAPSED_KEY) !== '0')
 /** 收起态下鼠标悬停的临时展开（不改持久状态） */
 const hovering = ref(false)
 
+/** 悬停收起的宽限：刻度列与展开面板之间有 8px 空隙，指针横穿的那一瞬间会触发 mouseleave，
+ *  立刻收起就等于「鼠标一往面板上移就消失」。留 180ms，穿过空隙不算离开。
+ *  （面板是根节点的子元素，指针落在面板上本身不会触发根节点的 mouseleave，只有空隙会。） */
+let hideTimer = 0
+function onHoverIn(): void {
+  if (hideTimer) {
+    clearTimeout(hideTimer)
+    hideTimer = 0
+  }
+  hovering.value = true
+}
+function onHoverOut(): void {
+  if (hideTimer) clearTimeout(hideTimer)
+  hideTimer = window.setTimeout(() => {
+    hideTimer = 0
+    hovering.value = false
+  }, 180)
+}
+
 function toggleCollapsed(): void {
   collapsed.value = !collapsed.value
   localStorage.setItem(COLLAPSED_KEY, collapsed.value ? '1' : '0')
@@ -60,14 +79,19 @@ function scheduleMeasure(): void {
 }
 
 /**
- * 外移距离：正文列宽 992 且居中，窗口一宽两侧就全是空白。
- * 原来刻度贴死在滚动区右边缘，实际压在正文右边界上（2560 窗口下左侧还比文字靠左 10px）。
- * 右侧够宽就把刻度往空白带里挪，和正文留出呼吸；窗口窄时退回 22px——滚动区本身右内边距
- * 只有 16px，再贴 8px 会直接压在正文右边界上（窄窗口下实测左缘比文字还靠左 10px）。
+ * 刻度列与滚动区右边缘的默认距离（滚动条轨道占最右 2~6px，留 2px 气口）。
+ * 正文一侧已由 .message-list__content--outline 让出 44px 槽位，刻度列落在槽位里就不会压字。
  */
-const offset = computed(() => (room.value >= 240 ? 64 : room.value >= 96 ? 40 : 22))
-/** 空白足够时面板向右展开：整块落在空白带里，不盖住正文。 */
-const panelRight = computed(() => room.value >= 268)
+const GAP = 8
+/**
+ * 外移距离：窗口很宽时正文两侧都是空白，刻度列再往空白带里挪一段，
+ * 既不贴正文也不白占着内容边上的槽位；窗口偏窄就退回槽位内贴边站（0），
+ * 绝不能像旧版那样给负 right——那会跨到滚动条外侧、并且直接压住右对齐的气泡。
+ */
+const offset = computed(() => (room.value >= 300 ? 76 : room.value >= 140 ? 44 : 0))
+const rightPx = computed(() => GAP - offset.value)
+/** 面板向右展开所需空间：面板 184 + 与刻度列间距 8 + 距边界余量 4 = 196。 */
+const panelRight = computed(() => room.value - (offset.value - GAP) >= 196)
 
 let observer: ResizeObserver | null = null
 onMounted(() => {
@@ -100,6 +124,7 @@ function onJump(mid: number): void {
 
 onBeforeUnmount(() => {
   hovering.value = false
+  if (hideTimer) clearTimeout(hideTimer)
   observer?.disconnect()
   window.removeEventListener('resize', scheduleMeasure)
   if (measureRaf) cancelAnimationFrame(measureRaf)
@@ -115,10 +140,13 @@ onBeforeUnmount(() => {
       'outline--preview': collapsed && hovering,
       'outline--panel-right': panelRight
     }"
-    :style="{ right: `${8 - offset}px` }"
-    @mouseenter="hovering = true"
-    @mouseleave="hovering = false"
+    :style="{ right: `${rightPx}px` }"
+    @mouseenter="onHoverIn"
+    @mouseleave="onHoverOut"
   >
+    <!-- 刻度列与向右展开的面板之间有 8px 空隙：这里垫一块透明桥，
+         鼠标横穿空隙时仍算在悬停区内（配合 180ms 宽限，双向保险） -->
+    <span v-if="collapsed && panelRight" class="outline__bridge" aria-hidden="true" />
     <!-- 收起态：竖向刻度（一个提问 = 一道刻度），当前项加长加粗并高亮。
          比"细线 + 滑块"更能说明「这里有几段对话、现在读第几段」，也更容易命中；
          单条刻度也带 title，鼠标扫过就能看到问题摘要，不必先展开面板 -->
@@ -182,7 +210,8 @@ onBeforeUnmount(() => {
 <style scoped>
 /* 浮层挂在消息滚动区外层（position: relative）内，垂直居中。
    宽度固定为刻度列（18px），面板绝对定位——展开/收起时刻度位置一动不动。
-   right 由内联样式给出：右侧有空白就往空白带里挪（见 offset），窗口窄时退回贴边 8px。 */
+   right 由内联样式给出：内容已让出 44px 槽位，窄窗口贴槽位站（8px），
+   窗口很宽再往空白带里外移（见 offset），任何情况下都不压正文。 */
 .outline {
   position: absolute;
   right: 8px;
@@ -198,6 +227,16 @@ onBeforeUnmount(() => {
 }
 .outline--panel-right {
   --outline-in: -8px;
+}
+
+/* 刻度列 → 面板的隐形桥：覆盖那 8px 空隙（上下各多伸 6px，斜着划过去也不掉），
+   本身透明、不影响视觉，只负责让悬停区连续 */
+.outline__bridge {
+  position: absolute;
+  left: 100%;
+  top: -6px;
+  bottom: -6px;
+  width: 12px;
 }
 
 /* ===== 展开态：窄卡片，毛玻璃底，不阻断正文阅读 ===== */
