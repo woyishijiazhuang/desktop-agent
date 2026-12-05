@@ -37,6 +37,11 @@ jobs:
           echo "同 tag 的 Release id: ${SAME_ID:-无}"
 
           if [ -n "$SAME_ID" ]; then
+            # 重打后安装包的 sha512 变了：旧资产留着会让 latest*.yml 与文件对不上，
+            # 应用内更新会校验失败。重发时先清空该 Release 的资产，由 build job 重新上传。
+            for AID in $(gh api "repos/${REPO}/releases/${SAME_ID}/assets?per_page=100" --jq '.[].id'); do
+              gh api -X DELETE "repos/${REPO}/releases/assets/${AID}" > /dev/null || true
+            done
             # 已存在：更新说明并确保是已发布状态（draft=false），不重复创建
             if [ -f "$NOTES_FILE" ]; then
               gh api -X PATCH "repos/${REPO}/releases/${SAME_ID}" \
