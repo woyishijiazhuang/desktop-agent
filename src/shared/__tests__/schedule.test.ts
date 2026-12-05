@@ -4,6 +4,7 @@ import {
   describeSchedule,
   parseClockTime,
   validateSchedule,
+  validateScheduleSubmission,
   type TaskSchedule
 } from '@shared/schedule'
 
@@ -47,6 +48,37 @@ describe('validateSchedule', () => {
     expect(validateSchedule({ kind: 'weekly', time: '09:00', weekday: 3 })).toBeNull()
     expect(validateSchedule({ kind: 'weekly', time: '09:00', weekday: 0 })).not.toBeNull()
     expect(validateSchedule({ kind: 'weekly', time: '09:00', weekday: 8 })).not.toBeNull()
+  })
+})
+
+describe('validateScheduleSubmission', () => {
+  const now = local(2026, 12, 5, 10, 0)
+
+  it('一次任务：过去的时刻与等于当前的时刻都不接受', () => {
+    expect(validateScheduleSubmission({ kind: 'once', at: now - 1000 }, now)).toBe(
+      '执行时间必须晚于当前时间'
+    )
+    // 等于当前不满足「晚于」：避免创建一个立刻过期、启用后无法运行的任务
+    expect(validateScheduleSubmission({ kind: 'once', at: now }, now)).toBe(
+      '执行时间必须晚于当前时间'
+    )
+    expect(validateScheduleSubmission({ kind: 'once', at: now + 1000 }, now)).toBeNull()
+  })
+
+  it('结构性错误优先返回（不会因为时间合法而放过缺字段）', () => {
+    expect(validateScheduleSubmission({ kind: 'once' }, now)).toBe('请选择执行时间')
+    expect(validateScheduleSubmission({ kind: 'interval', everyMinutes: 0 }, now)).toBe(
+      '间隔不能小于 1 分钟'
+    )
+    expect(validateScheduleSubmission({ kind: 'daily', time: '25:00' }, now)).not.toBeNull()
+  })
+
+  it('非一次任务不受「现在」影响', () => {
+    expect(validateScheduleSubmission({ kind: 'interval', everyMinutes: 30 }, now)).toBeNull()
+    expect(validateScheduleSubmission({ kind: 'daily', time: '09:00' }, now)).toBeNull()
+    expect(
+      validateScheduleSubmission({ kind: 'weekly', weekday: 1, time: '09:00' }, now)
+    ).toBeNull()
   })
 })
 

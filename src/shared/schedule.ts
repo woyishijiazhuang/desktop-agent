@@ -66,6 +66,25 @@ export function validateSchedule(schedule: TaskSchedule): string | null {
   }
 }
 
+/**
+ * 提交态校验：在 `validateSchedule` 之上补「一次任务不能选过去」。
+ *
+ * 与 `validateSchedule` 分开是有意的——后者是**结构性**校验（调度器每秒都会调），
+ * 不该依赖「现在」；只有用户在表单里点保存这一刻才需要「必须晚于当前时间」。
+ * 渲染层表单与主进程落库共用本函数，避免两边文案/边界漂移。
+ */
+export function validateScheduleSubmission(
+  schedule: TaskSchedule,
+  now: number = Date.now()
+): string | null {
+  const shapeError = validateSchedule(schedule)
+  if (shapeError) return shapeError
+  if (schedule.kind === 'once' && (schedule.at as number) <= now) {
+    return '执行时间必须晚于当前时间'
+  }
+  return null
+}
+
 /** 本地时区某天的 hour:minute 对应的时间戳。 */
 function atLocalDay(base: Date, hour: number, minute: number): number {
   return new Date(base.getFullYear(), base.getMonth(), base.getDate(), hour, minute, 0, 0).getTime()

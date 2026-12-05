@@ -6,8 +6,13 @@
  * - 调度规则用四种形态而非 cron 表达式（表单更直观，边界在 shared/schedule 单测里覆盖）；
  * - 只有「新建/编辑」时才允许改工作区——任务的可写边界由工作区决定，中途改会让历史结果串味；
  * - 运行中不可删除/编辑（正在跑的任务被改掉会让人分不清产出属于哪版配置）。
+ *
+ * 校验分层：
+ * - 字段级 rules 只负责「在对应控件下面说人话」（错误位置精确、输入即反馈）；
+ * - 提交前再用 shared 的 validateScheduleSubmission 复核一次，它是前后端唯一权威，
+ *   rules 漏了什么也会在本地被挡住，绝不把用户的错误交给 IPC 抛回来。
  */
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import {
   NAlert,
   NButton,
@@ -29,12 +34,16 @@ import {
   NTooltip,
   useMessage
 } from 'naive-ui'
+import type { FormInst, FormRules } from 'naive-ui'
 import { mainClient } from '@renderer/utils/main-client'
 import {
   describeSchedule,
   formatDateTime,
-  type ScheduleKind,
-  type TaskSchedule
+  MAX_INTERVAL_MINUTES,
+  MIN_INTERVAL_MINUTES,
+  parseClockTime,
+  validateScheduleSubmission,
+  type ScheduleKind
 } from '@shared/schedule'
 import type { ScheduledTaskView, ScheduledTaskInput } from '@main/services/schedule-service'
 import type { Workspace } from '@main/database'
@@ -141,6 +150,7 @@ async function onRemove(task: ScheduledTaskView): Promise<void> {
 const formShow = ref(false)
 const editingId = ref<string | null>(null)
 const submitting = ref(false)
+const formRef = ref<FormInst | null>(null)
 
 const form = ref<ScheduledTaskInput>({
   title: '',
@@ -150,24 +160,102 @@ const form = ref<ScheduledTaskInput>({
   enabled: true,
   autoApprove: true
 })
-/** once 任务的执行时间（NDatePicker 的值，null = 未选）。 */
-const onceAt = ref<number | null>(null)
-/** daily / weekly 的时刻（NTimePicker 的时间戳，null = 未选）。 */
-const clockAt = ref<number | null>(null)
 
 /** 时间戳 → `HH:mm`。 */
-function toClock(ts: number | null): string {
-  if (!ts) return '09:00'
+function toClock(ts: number): string {
   const d = new Date(ts)
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
 }
 
 /** `HH:mm` → 今天该时刻的时间戳（NTimePicker 只用来选时分）。 */
-function fromClock(clock: string): number {
-  const [h, m] = clock.split(':').map((n) => Number(n))
+function fromClock(hour: number, minute: number): number {
   const now = new Date()
-  return new Date(now.getFullYear(), now.getMonth(), now.getDate(), h || 0, m || 0).getTime()
+  return new Date(now.getFullYear(), now.getMonth(), now.getDate(), hour, minute).getTime()
 }
+
+// ---- 控件 ↔ 调度规则的桥接 ----
+// form.schedule 是唯一数据源：不再有「控件值 → buildSchedule() 拼装」这一步，
+// 也就没有「用户清空了输入，拼装时静默补个默认值」这类看不见的错。
+
+/** NDatePicker 只认 number | null；undefined 表示「未选」。 */
+const onceAtModel = computed<number | null>({
+  get: () => form.value.schedule.at ?? null,
+  set: (v) => {
+    form.value.schedule.at = v ?? undefined
+  }
+})
+
+/** NInputNumber 清空时给 null，规则里落成 undefined（不让 0 被当成合法间隔）。 */
+const everyMinutesModel = computed<number | null>({
+  get: () => form.value.schedule.everyMinutes ?? null,
+  set: (v) => {
+    form.value.schedule.everyMinutes = v ?? undefined
+  }
+})
+
+/** NTimePicker 的值是「今天某时刻的时间戳」，规则里存 `HH:mm`；未设置就留空。 */
+const clockAtModel = computed<number | null>({
+  get: () => {
+    const clock = parseClockTime(form.value.schedule.time)
+    return clock ? fromClock(clock.hour, clock.minute) : null
+  },
+  set: (ts) => {
+    form.value.schedule.time = ts === null ? undefined : toClock(ts)
+  }
+})
+
+/**
+ * 字段级规则：只为了让报错出现在**出错的控件下面**。
+ * 空值一律先放行给 `required` 报，避免同一条错误出现两句不同措辞。
+ */
+const rules: FormRules = {
+  title: [
+    { required: true, message: '请填写任务名称', trigger: ['input', 'blur'] },
+    { max: 60, message: '任务名称不能超过 60 个字符', trigger: ['input', 'blur'] }
+  ],
+  prompt: [{ required: true, message: '请描述到点要让 AI 做什么', trigger: ['input', 'blur'] }],
+  workdir: [{ required: true, message: '请选择工作区', trigger: ['change', 'blur'] }],
+  'schedule.at': [
+    { required: true, message: '请选择执行时间', trigger: ['change'] },
+    {
+      validator: (_rule, value: number | undefined) =>
+        typeof value !== 'number' || value > Date.now(),
+      message: '执行时间必须晚于当前时间',
+      trigger: ['change']
+    }
+  ],
+  'schedule.everyMinutes': [
+    { required: true, message: '请填写间隔分钟数', trigger: ['input', 'blur'] },
+    {
+      validator: (_rule, value: number | undefined) =>
+        typeof value !== 'number' ||
+        (Number.isInteger(value) && value >= MIN_INTERVAL_MINUTES && value <= MAX_INTERVAL_MINUTES),
+      message: `间隔需在 ${MIN_INTERVAL_MINUTES} 分钟到 ${MAX_INTERVAL_MINUTES / 60 / 24} 天之间`,
+      trigger: ['input', 'blur']
+    }
+  ],
+  'schedule.time': [
+    { required: true, message: '请选择时刻', trigger: ['change'] },
+    {
+      validator: (_rule, value: string | undefined) => !value || parseClockTime(value) !== null,
+      message: '时刻需在 00:00 - 23:59 之间',
+      trigger: ['change']
+    }
+  ],
+  'schedule.weekday': [{ required: true, message: '请选择星期几', trigger: ['change'] }]
+}
+
+/** 切分支时补上该形态的合理初值，并清掉上一分支残留的错误提示。 */
+watch(
+  () => form.value.schedule.kind,
+  (kind) => {
+    const schedule = form.value.schedule
+    if (kind === 'interval' && schedule.everyMinutes === undefined) schedule.everyMinutes = 60
+    if ((kind === 'daily' || kind === 'weekly') && !schedule.time) schedule.time = '09:00'
+    if (kind === 'weekly' && schedule.weekday === undefined) schedule.weekday = 1
+    void nextTick(() => formRef.value?.restoreValidation())
+  }
+)
 
 function resetForm(): void {
   const defaultWorkdir = workspaces.value[0]?.workdir ?? ''
@@ -179,14 +267,18 @@ function resetForm(): void {
     enabled: true,
     autoApprove: true
   }
-  onceAt.value = null
-  clockAt.value = fromClock('09:00')
   editingId.value = null
+}
+
+/** 打开弹窗后清掉上一次的校验残留（关闭时不清，重开才清，避免抖动）。 */
+function restoreValidationSoon(): void {
+  void nextTick(() => formRef.value?.restoreValidation())
 }
 
 function openCreate(): void {
   resetForm()
   formShow.value = true
+  restoreValidationSoon()
 }
 
 function openEdit(task: ScheduledTaskView): void {
@@ -199,35 +291,49 @@ function openEdit(task: ScheduledTaskView): void {
     enabled: task.enabled,
     autoApprove: task.autoApprove
   }
-  onceAt.value = task.schedule.kind === 'once' ? (task.schedule.at ?? null) : null
-  clockAt.value = fromClock(task.schedule.time ?? '09:00')
   formShow.value = true
+  restoreValidationSoon()
 }
 
-/** 表单 → 提交给主进程的调度规则（与界面控件解耦）。 */
-function buildSchedule(): TaskSchedule {
-  const kind = form.value.schedule.kind
-  if (kind === 'once') return { kind, at: onceAt.value ?? undefined }
-  if (kind === 'interval') {
-    return { kind, everyMinutes: form.value.schedule.everyMinutes ?? 60 }
-  }
-  const time = toClock(clockAt.value)
-  if (kind === 'daily') return { kind, time }
-  return { kind, time, weekday: form.value.schedule.weekday ?? 1 }
-}
+/**
+ * 规则预览：合法才说「将于 … 运行」，不合法就直接显示问题所在。
+ * （以前这里恒显示一个描述，用户看到「将于 每天 09:00 运行」却其实没选时刻。）
+ */
+const preview = computed(() => {
+  const error = validateScheduleSubmission(form.value.schedule, Date.now())
+  return error ? { error } : { text: describeSchedule(form.value.schedule) }
+})
 
-const previewText = computed(() => describeSchedule(buildSchedule()))
+/** 校验失败时把第一个出错项滚进视野：弹窗放不下时用户才知道该改哪。 */
+function revealFirstError(): void {
+  const feedback = document.querySelector('.n-form-item-feedback--error')
+  feedback?.closest('.n-form-item')?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+}
 
 async function onSubmit(): Promise<void> {
   if (submitting.value) return
-  const payload: ScheduledTaskInput = { ...form.value, schedule: buildSchedule() }
+  try {
+    await formRef.value?.validate()
+  } catch {
+    revealFirstError()
+    return
+  }
+  // rules 只是 UI 层提示；shared 的纯函数是前后端唯一权威，这里再兜一次，
+  // 保证任何时候都不会把「本该本地拦住」的输入送到 IPC 再被抛回来。
+  const error = validateScheduleSubmission(form.value.schedule, Date.now())
+  if (error) {
+    message.error(error)
+    return
+  }
+  const payload: ScheduledTaskInput = { ...form.value }
   submitting.value = true
+  const wasEditing = editingId.value !== null
   try {
     if (editingId.value) await mainClient.schedule.update(editingId.value, payload)
     else await mainClient.schedule.create(payload)
     formShow.value = false
     await loadTasks()
-    message.success(editingId.value ? '已保存' : '已创建')
+    message.success(wasEditing ? '已保存' : '已创建')
   } catch (err) {
     message.error(err instanceof Error ? err.message : String(err))
   } finally {
@@ -327,11 +433,19 @@ onUnmounted(() => {
       style="width: 560px"
       :mask-closable="false"
     >
-      <NForm label-placement="top" size="small">
-        <NFormItem label="任务名称">
-          <NInput v-model:value="form.title" placeholder="如：每日提交日报" maxlength="60" />
+      <NForm ref="formRef" :model="form" :rules="rules" label-placement="top" size="small">
+        <NAlert v-if="workspaces.length === 0" type="warning" :bordered="false" class="form-alert">
+          还没有工作区。定时任务必须绑定一个工作区（它决定任务能读写哪些文件），请先到左侧「工作区」页新建。
+        </NAlert>
+        <NFormItem label="任务名称" path="title">
+          <NInput
+            v-model:value="form.title"
+            placeholder="如：每日提交日报"
+            maxlength="60"
+            show-count
+          />
         </NFormItem>
-        <NFormItem label="执行内容（发给 AI 的指令）">
+        <NFormItem label="执行内容（发给 AI 的指令）" path="prompt">
           <NInput
             v-model:value="form.prompt"
             type="textarea"
@@ -339,7 +453,7 @@ onUnmounted(() => {
             :autosize="{ minRows: 4, maxRows: 10 }"
           />
         </NFormItem>
-        <NFormItem label="工作区（决定可读写的文件范围）">
+        <NFormItem label="工作区（决定可读写的文件范围）" path="workdir">
           <NSelect
             v-model:value="form.workdir"
             :options="workspaceOptions"
@@ -355,32 +469,42 @@ onUnmounted(() => {
           </NRadioGroup>
         </NFormItem>
 
-        <NFormItem v-if="form.schedule.kind === 'once'" label="执行时间">
-          <NDatePicker v-model:value="onceAt" type="datetime" style="width: 100%" />
+        <NFormItem v-if="form.schedule.kind === 'once'" label="执行时间" path="schedule.at">
+          <NDatePicker v-model:value="onceAtModel" type="datetime" style="width: 100%" />
         </NFormItem>
-        <NFormItem v-else-if="form.schedule.kind === 'interval'" label="间隔（分钟）">
+        <NFormItem
+          v-else-if="form.schedule.kind === 'interval'"
+          label="间隔（分钟）"
+          path="schedule.everyMinutes"
+        >
           <NInputNumber
-            v-model:value="form.schedule.everyMinutes"
-            :min="1"
-            :max="10080"
+            v-model:value="everyMinutesModel"
+            :min="MIN_INTERVAL_MINUTES"
+            :max="MAX_INTERVAL_MINUTES"
             style="width: 200px"
           />
         </NFormItem>
         <template v-else>
-          <NFormItem v-if="form.schedule.kind === 'weekly'" label="星期">
+          <NFormItem v-if="form.schedule.kind === 'weekly'" label="星期" path="schedule.weekday">
             <NSelect
               v-model:value="form.schedule.weekday"
               :options="WEEKDAY_OPTIONS"
               style="width: 160px"
             />
           </NFormItem>
-          <NFormItem :label="form.schedule.kind === 'weekly' ? '时刻' : '每天的时刻'">
-            <NTimePicker v-model:value="clockAt" format="HH:mm" style="width: 160px" />
+          <NFormItem
+            :label="form.schedule.kind === 'weekly' ? '时刻' : '每天的时刻'"
+            path="schedule.time"
+          >
+            <NTimePicker v-model:value="clockAtModel" format="HH:mm" style="width: 160px" />
           </NFormItem>
         </template>
 
-        <NAlert type="info" :bordered="false" class="preview">
-          将于 <b>{{ previewText }}</b> 运行
+        <NAlert :type="preview.error ? 'warning' : 'info'" :bordered="false" class="preview">
+          <template v-if="preview.error">{{ preview.error }}</template>
+          <template v-else
+            >将于 <b>{{ preview.text }}</b> 运行</template
+          >
         </NAlert>
 
         <NFormItem label="无人值守时自动放行危险工具">
@@ -480,6 +604,9 @@ onUnmounted(() => {
 }
 .preview {
   margin-bottom: 12px;
+}
+.form-alert {
+  margin-bottom: 14px;
 }
 .hint {
   font-size: 12px;

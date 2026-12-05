@@ -1,7 +1,7 @@
 import { IpcService } from 'electron-ipc-service'
 import { db } from '../database'
 import type { ScheduledTask } from '../database/scheduled-tasks'
-import { computeNextRunAt, validateSchedule, type TaskSchedule } from '@shared/schedule'
+import { computeNextRunAt, validateScheduleSubmission, type TaskSchedule } from '@shared/schedule'
 import { isScheduledTaskRunning, runScheduledTaskNow } from '../infra/scheduler'
 import { createLogger } from '../utils/log'
 
@@ -36,12 +36,8 @@ function normalizeInput(input: ScheduledTaskInput): {
   if (!title) throw new Error('请填写任务名称')
   if (title.length > 60) throw new Error('任务名称不能超过 60 个字符')
   if (!prompt) throw new Error('请填写要让 AI 执行的内容')
-  const scheduleError = validateSchedule(input.schedule)
+  const scheduleError = validateScheduleSubmission(input.schedule)
   if (scheduleError) throw new Error(scheduleError)
-  if (input.schedule.kind === 'once') {
-    const at = input.schedule.at ?? 0
-    if (at <= Date.now()) throw new Error('执行时间必须晚于当前时间')
-  }
   // 工作区必须存在：否则会话会落到默认目录，任务读写的文件与用户预期不符
   const workdir = input.workdir.trim()
   if (workdir && !db.listWorkspaces().some((w) => w.workdir === workdir)) {
