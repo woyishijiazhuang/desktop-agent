@@ -67,5 +67,13 @@ export default defineConfig(
       ]
     }
   },
+  {
+    // scripts/pack.mjs 是 Node 侧打包脚本（纯 JS），返回类型用 JSDoc 表达即可。
+    // 只针对该文件：scripts 下其他脚本可能用行内 disable 处理同一规则，整体关闭会让那些注释失效。
+    files: ['scripts/pack.mjs'],
+    rules: {
+      '@typescript-eslint/explicit-function-return-type': 'off'
+    }
+  },
   eslintConfigPrettier
 )

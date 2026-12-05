@@ -131,6 +131,16 @@ pnpm build:linux
 
 打包配置见 [electron-builder.yml](electron-builder.yml)（productName「桌面助手」、appId `com.desktop-agent.app`）。
 
+产物文件名带打包时间戳，同一版本号重复打包也能分辨先后：
+
+```
+desktop-agent-1.3.0-20261205-2319.dmg
+desktop-agent-1.3.0-20261205-2319-arm64-mac.zip
+desktop-agent-1.3.0-20261205-2319-setup.exe
+```
+
+electron-builder 的宏不支持日期，时间戳由 `scripts/pack.mjs` 注入（上面三个 `build:*` 脚本已走它）。CI 发版不走这个脚本，Release 资产名保持 `desktop-agent-<version>.dmg`，`latest*.yml` 才能与资产对上。
+
 ## 数据与隐私
 
 - 会话 / 消息 / 模型配置 / 用量等存储于 `userData/data.db`（SQLite，WAL 模式）
