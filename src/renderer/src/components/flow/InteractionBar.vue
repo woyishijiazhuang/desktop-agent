@@ -9,6 +9,7 @@ import {
 } from '@vicons/ionicons5'
 import { useInteractionStore } from '@renderer/store/useInteractionStore'
 import { useChatStore } from '@renderer/store/useChatStore'
+import { useTextareaAutoSize } from '@renderer/composables/useTextareaAutoSize'
 import type {
   AskUserRequest,
   InteractionRequest,
@@ -89,6 +90,13 @@ function respondEscalation(approved: boolean, scope: 'once' | 'session' = 'once'
 
 /* ===== 计划审批 ===== */
 const planFeedback = ref('')
+const planFeedbackWrap = ref<HTMLElement | null>(null)
+// 1~3 行自适应：自己算高度（naive 的 autosize 会在 RO 回调里同步写宽度，宽度变化时报循环告警）
+const { sync: syncPlanFeedbackHeight } = useTextareaAutoSize(planFeedbackWrap, {
+  minRows: 1,
+  maxRows: 3
+})
+watch(planFeedback, () => syncPlanFeedbackHeight(), { flush: 'post' })
 function onPlanApprove(): void {
   const c = current.value
   if (!isPlan(c) || !sessionId.value) return
@@ -103,6 +111,12 @@ function onPlanReject(): void {
 
 /* ===== 澄清提问 ===== */
 const askCustom = ref('')
+const askCustomWrap = ref<HTMLElement | null>(null)
+const { sync: syncAskCustomHeight } = useTextareaAutoSize(askCustomWrap, {
+  minRows: 1,
+  maxRows: 3
+})
+watch(askCustom, () => syncAskCustomHeight(), { flush: 'post' })
 const askSelected = ref<string | null>(null)
 const askSelectedMulti = ref<string[]>([])
 function toggleOption(value: string): void {
@@ -360,11 +374,11 @@ const remainingSec = computed<number | null>(() => {
 
         <pre class="interaction-panel__plan">{{ current.plan }}</pre>
 
-        <div class="interaction-panel__feedback">
+        <div ref="planFeedbackWrap" class="interaction-panel__feedback">
           <NInput
             v-model:value="planFeedback"
             type="textarea"
-            :autosize="{ minRows: 1, maxRows: 3 }"
+            :rows="1"
             placeholder="拒绝时可填写反馈，AI 将据此调整计划（批准无需填写）"
             size="small"
           />
@@ -422,11 +436,11 @@ const remainingSec = computed<number | null>(() => {
           </button>
         </div>
 
-        <div class="interaction-panel__custom">
+        <div ref="askCustomWrap" class="interaction-panel__custom">
           <NInput
             v-model:value="askCustom"
             type="textarea"
-            :autosize="{ minRows: 1, maxRows: 3 }"
+            :rows="1"
             :placeholder="
               current.options.length > 0 ? '或在此自由输入其他答案…' : '在此输入你的答案…'
             "

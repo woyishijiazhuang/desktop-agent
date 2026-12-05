@@ -340,11 +340,12 @@ namespace `agentEvent`：`onEvent(payload)` —— 所有会话事件路由到�
 
 ### 4.6 Composables
 
-| 文件                                  | 职责                                                                                                                                                                                         |
-| ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `composables/useAttachments.ts`       | 附件收集：图片（dataURL/base64，受模型多模态约束）、文档（经 main 解析为文本）、纯文本；拖拽/粘贴/选择三入口 + 剪贴板截图兜底；大小上限与主进程一致                                          |
-| `composables/useCopy.ts`              | 剪贴板复制 + Naive message 反馈                                                                                                                                                              |
-| `composables/useStableMessageKeys.ts` | 为无稳定 id 的 AgentMessage 生成稳定 key：signature = role::timestamp::toolCallId，流式期间末条替换签名不变 → key 不变 → markstream 增量渲染；含流式热路径优化（前缀引用比较，仅重映射末条） |
+| 文件                                  | 职责                                                                                                                                                                                                                                                                                        |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `composables/useAttachments.ts`       | 附件收集：图片（dataURL/base64，受模型多模态约束）、文档（经 main 解析为文本）、纯文本；拖拽/粘贴/选择三入口 + 剪贴板截图兜底；大小上限与主进程一致                                                                                                                                         |
+| `composables/useCopy.ts`              | 剪贴板复制 + Naive message 反馈                                                                                                                                                                                                                                                             |
+| `composables/useStableMessageKeys.ts` | 为无稳定 id 的 AgentMessage 生成稳定 key：signature = role::timestamp::toolCallId，流式期间末条替换签名不变 → key 不变 → markstream 增量渲染；含流式热路径优化（前缀引用比较，仅重映射末条）                                                                                                |
+| `composables/useTextareaAutoSize.ts`  | textarea 高度自适配（minRows~maxRows，超出框内滚动）。**不用 naive 的 `autosize`**：它在 ResizeObserver 回调里同步写宽度，宽度动画期间会触发 `ResizeObserver loop` 告警（实测同页面开 autosize 必现、关掉 0 次）；本实现回调只调度、写入在 rAF 里，`resolveTextareaHeight` 为可单测的纯函数 |
 
 ### 4.7 Utils
 

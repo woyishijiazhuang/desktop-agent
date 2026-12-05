@@ -37,6 +37,7 @@ import {
 import { useModelConfigsStore } from '@renderer/store/useModelConfigsStore'
 import { useSettingsStore, THINKING_LEVEL_OPTIONS } from '@renderer/store/useSettingsStore'
 import { useAttachments } from '@renderer/composables/useAttachments'
+import { useTextareaAutoSize } from '@renderer/composables/useTextareaAutoSize'
 import { useVoiceChat, type VoicePhase } from '@renderer/composables/useVoiceChat'
 import { useCopy } from '@renderer/composables/useCopy'
 import { useWindowStore } from '@renderer/store/useWindowStore'
@@ -73,6 +74,12 @@ const windowStore = useWindowStore()
 const message = useMessage()
 const { copy } = useCopy()
 const fileInputRef = ref<HTMLInputElement | null>(null)
+/**
+ * 输入框容器（`.composer`）：既是最外层，也是「量高度」的观察对象。
+ * 高度由自己算，不用 naive 的 autosize——它的实现会在 ResizeObserver 回调里同步写宽度，
+ * 宽度动画（侧栏收起/预览面板拖宽）期间会触发 RO 循环告警，详见 composable 里的说明。
+ */
+const composerEl = ref<HTMLElement | null>(null)
 
 // ===== 权限档位（会话级：只影响「是否确认」，不改变沙箱可写边界） =====
 
@@ -208,6 +215,11 @@ const text = computed({
   get: () => chatStore.composerText,
   set: (v: string) => (chatStore.composerText = v)
 })
+
+/** 输入框高度：3 行起、最多 12 行，超出后框内滚动（自己算，不用 naive 的 autosize）。 */
+const { sync: syncInputHeight } = useTextareaAutoSize(composerEl, { minRows: 3, maxRows: 12 })
+// 程序改动（发送后清空、插入引用、语音写入）不触发 input 事件，补算一次高度
+watch(text, () => syncInputHeight(), { flush: 'post' })
 
 /** 待发送附件：绑定当前会话草稿。 */
 const attachments = computed<ComposerAttachment[]>({
@@ -590,6 +602,7 @@ function onKeydown(e: KeyboardEvent): void {
 
 <template>
   <div
+    ref="composerEl"
     class="composer"
     :class="{ 'composer--busy': isBusy, 'composer--dragover': dragOver }"
     @dragover.prevent="dragOver = true"
@@ -648,7 +661,7 @@ function onKeydown(e: KeyboardEvent): void {
       v-model:value="text"
       class="composer__input"
       type="textarea"
-      :autosize="{ minRows: 3, maxRows: 12 }"
+      :rows="3"
       :bordered="false"
       :placeholder="
         isBusy
@@ -1190,10 +1203,10 @@ function onKeydown(e: KeyboardEvent): void {
 }
 /* Naive 占位符是独立元素，需与文本区同步设置内边距/行高，
    否则输入光标会相对占位符错位（光标压到首个字符上）。
-   水平内边距由 .n-input-wrapper 统一提供，这里只调垂直方向。 */
+   水平内边距由 .n-input-wrapper 统一提供，这里只调垂直方向。
+   行高 1.6 同时是高度自算的输入：useTextareaAutoSize 按 line-height + padding 换算行数。 */
 .composer__input :deep(.n-input__textarea-el),
-.composer__input :deep(.n-input__placeholder),
-.composer__input :deep(.n-input__textarea-mirror) {
+.composer__input :deep(.n-input__placeholder) {
   padding: 8px 0;
   line-height: 1.6;
 }
