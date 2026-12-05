@@ -46,6 +46,28 @@ export function initialFold(): FoldState {
   return { expanded: false, userToggled: false, autoExpanded: false }
 }
 
+/**
+ * 这一步的失败是否属于「本轮」——决定要不要自动展开（工具卡片与工作条共用同一条判据）。
+ *
+ * 三个条件缺一不可：
+ * 1. 本轮仍在进行（isBusy）：轮次结束后一律收起，失败也收（行上仍有红色失败标记）；
+ * 2. 该步以失败结束且有结束时间：历史消息的状态由 DB 推导、没有时间戳；
+ * 3. 结束时间不早于本轮起点：toolStatus 按 toolCallId 累积不清空，上一轮失败的那一步
+ *    同样带 endedAt；没有这条边界，每发一条新消息都会把此前所有失败卡重新撑开一次。
+ *
+ * turnStartedAt 为 0（拿不到 user 时间戳）时退回「有结束时间即算本轮」，宁可多展开一次，
+ * 也不把真正的本轮失败藏起来。
+ */
+export function isLiveError(
+  status: { status: string; endedAt?: number } | undefined,
+  turnStartedAt: number,
+  busy: boolean
+): boolean {
+  if (!busy || !status || status.status !== 'error' || !status.endedAt) return false
+  if (turnStartedAt <= 0) return true
+  return status.endedAt >= turnStartedAt
+}
+
 function openAuto(): FoldState {
   return { expanded: true, userToggled: false, autoExpanded: true }
 }

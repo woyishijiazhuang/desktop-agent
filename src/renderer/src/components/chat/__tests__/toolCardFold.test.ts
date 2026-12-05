@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { initialFold, nextFold, type FoldState } from '../toolCardFold'
+import { initialFold, isLiveError, nextFold, type FoldState } from '../toolCardFold'
 
 /**
  * 折叠规则（见 toolCardFold.ts 顶部注释）：
@@ -88,5 +88,44 @@ describe('toolCardFold', () => {
     ])
     expect(mixed.expanded).toBe(false)
     expect(mixed.autoExpanded).toBe(false)
+  })
+})
+
+/**
+ * 「本轮失败」的判据（卡片与工作条共用）：三个条件缺一不可。
+ * 第 3 条是最容易漏的——toolStatus 按 toolCallId 累积、不随轮次清空，
+ * 少了它每发一条新消息都会把此前所有失败卡重新撑开一次。
+ */
+describe('isLiveError', () => {
+  const TURN_START = 1_000
+  const err = (endedAt?: number): { status: string; endedAt?: number } => ({
+    status: 'error',
+    endedAt
+  })
+
+  it('本轮进行中的失败 → 展开', () => {
+    expect(isLiveError(err(1_500), TURN_START, true)).toBe(true)
+  })
+
+  it('本轮已结束 → 不展开（失败也收，行上仍有红标）', () => {
+    expect(isLiveError(err(1_500), TURN_START, false)).toBe(false)
+  })
+
+  it('上一轮失败的那一步 → 不展开（即使本轮正在进行）', () => {
+    expect(isLiveError(err(900), TURN_START, true)).toBe(false)
+  })
+
+  it('历史消息（由 DB 推导，无 endedAt）→ 不展开', () => {
+    expect(isLiveError(err(undefined), TURN_START, true)).toBe(false)
+  })
+
+  it('非失败状态 → 不展开', () => {
+    expect(isLiveError({ status: 'completed', endedAt: 1_500 }, TURN_START, true)).toBe(false)
+    expect(isLiveError({ status: 'running' }, TURN_START, true)).toBe(false)
+    expect(isLiveError(undefined, TURN_START, true)).toBe(false)
+  })
+
+  it('拿不到本轮起点（turnStartedAt = 0）→ 退回「有结束时间即算本轮」', () => {
+    expect(isLiveError(err(900), 0, true)).toBe(true)
   })
 })

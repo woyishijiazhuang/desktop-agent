@@ -12,12 +12,14 @@ import {
 } from '@vicons/ionicons5'
 import type { ToolResultMessage } from '@earendil-works/pi-ai'
 import type { ToolStatus } from '@renderer/store/useChatStore'
+import { useChatStore } from '@renderer/store/useChatStore'
 import { summarizeToolArgs } from '@renderer/utils/toolResult'
 import { formatDuration } from '@renderer/utils/duration'
 import { useNowTicker } from '@renderer/composables/useNowTicker'
 import { useStickToBottomPause } from '@renderer/composables/useStickToBottomPause'
 import ToolCallCard from './ToolCallCard.vue'
-import { initialFold, nextFold, type FoldState } from './toolCardFold'
+import MessageActions from './MessageActions.vue'
+import { initialFold, isLiveError, nextFold, type FoldState } from './toolCardFold'
 import type { ProcessItem } from './processTypes'
 
 /**
@@ -38,9 +40,16 @@ const props = defineProps<{
   results?: Map<string, ToolResultMessage>
   /** 该组位于正在流式输出的末条消息：思考行显示「思考中…」 */
   live?: boolean
+  /** 组内最后一条消息的时间（HH:mm）；仅 MessageList 的跨消息工作条传入 */
+  time?: string
+  /** 组内可复制文本（过渡说明）；为空时操作条只显示时间 */
+  copyText?: string
+  /** 是否渲染悬停操作条：单条消息内的聚合不需要，由外层 .row 统一提供 */
+  showActions?: boolean
 }>()
 
 const pauseStick = useStickToBottomPause()
+const chatStore = useChatStore()
 
 const toolItems = computed(() =>
   props.items.filter((i): i is Extract<ProcessItem, { kind: 'tool' }> => i.kind === 'tool')
@@ -159,19 +168,28 @@ const spinning = computed(() => runningCount.value > 0)
  * 展开状态与工具卡片共用同一套规则（见 toolCardFold.ts），不再各写一份：
  * 运行中自动展开、结束收回「自动展开的那次」、用户点过以用户为准。
  *
- * 唯一差别是「失败不折叠」：组内有失败时结束也保持展开——它承载的是异常，
- * 折进摘要里等于把错误藏起来；工具卡片是「行上仍有红色失败标记」，可以收起。
+ * 失败也走同一条判据（isLiveError）：只有**本轮**失败才自动展开。此前这里是「任一失败
+ * 就展开（含历史会话）」，结果是简约模式一进历史会话就把每一轮失败组摊开，而同一个失败
+ * 在详细模式里是收起的——同一个异常两种模式两种可见性，且历史越久越吵。
+ * 失败信号不因此丢失：组头仍标红「N 步操作 · M 步失败」，组内每行仍有红色「失败」。
  */
 const fold = ref<FoldState>(initialFold())
 const expanded = computed(() => fold.value.expanded)
 /** 折叠区是否可展开：有过程项即可（单步也允许看参数与结果）。 */
 const canExpand = computed(() => props.items.length > 0)
 
-// 失败（含历史会话里的失败组）：进入版面就展开，且之后不再被自动规则收回
+/** 组内是否有「本轮」失败的步骤（判据与工具卡片完全一致，见 isLiveError）。 */
+const liveError = computed(() =>
+  toolItems.value.some((i) =>
+    isLiveError(props.statuses[i.call.id], chatStore.turnStartedAt, chatStore.isBusy)
+  )
+)
+
+// 本轮失败：展开；本轮结束（liveError 转 false）：收回——与卡片一致，结束的一轮不留张开的组
 watch(
-  hasError,
-  (err) => {
-    if (err) fold.value = nextFold(fold.value, { type: 'error-live' })
+  liveError,
+  (on) => {
+    fold.value = nextFold(fold.value, on ? { type: 'error-live' } : { type: 'turn-idle' })
   },
   { immediate: true }
 )
@@ -184,8 +202,8 @@ watch(
       fold.value = nextFold(fold.value, { type: 'stream' })
       return
     }
-    // 结束：只收回自动展开；失败组保持展开
-    if (prev && !hasError.value) fold.value = nextFold(fold.value, { type: 'turn-idle' })
+    // 结束：只收回自动展开；本轮有失败时留给 liveError 的 watcher（本轮真正结束时再收）
+    if (prev && !liveError.value) fold.value = nextFold(fold.value, { type: 'turn-idle' })
   },
   { immediate: true }
 )
@@ -218,7 +236,15 @@ function toggleThinking(index: number): void {
 </script>
 
 <template>
-  <div class="activity" :class="{ 'activity--active': active, 'activity--error': hasError }">
+  <div
+    class="activity"
+    :class="{
+      'activity--active': active,
+      'activity--error': hasError,
+      'activity--with-actions': showActions,
+      'activity--indented': showHead
+    }"
+  >
     <button
       v-if="showHead"
       type="button"
@@ -297,6 +323,15 @@ function toggleThinking(index: number): void {
         <div v-else class="activity__note" :title="item.text">{{ item.text }}</div>
       </template>
     </div>
+
+    <!-- 跨消息工作条也有与消息行一致的悬停操作条；组内没有可复制文本时只显示时间 -->
+    <MessageActions
+      v-if="showActions"
+      :time="time"
+      :copy-text="copyText"
+      copy-label="过程"
+      :copyable="!!copyText && copyText.trim().length > 0"
+    />
   </div>
 </template>
 
@@ -306,6 +341,27 @@ function toggleThinking(index: number): void {
   width: 100%;
   max-width: var(--msg-max-width);
   margin: 2px 0;
+  /* MessageActions 以本组为定位基准（贴底部 4px） */
+  position: relative;
+  /* 展开区缩进：竖线位置 + 竖线自身宽度 + 竖线到内容的间距。三个值同时决定
+     「展开区内容列」与「悬停操作条的左对齐」，避免两处各写一个数而错位。 */
+  --activity-indent: 13px;
+  --activity-rule: 1px;
+  --activity-gutter: 6px;
+}
+/* 有组头 → 展开区带缩进 → 操作条跟随内容列（而不是贴工作条外缘） */
+.activity--indented {
+  --msg-actions-offset: calc(
+    var(--activity-indent) + var(--activity-rule) + var(--activity-gutter)
+  );
+}
+/* 需要悬停操作条时，为它预留出底部空间（与 .row 的 padding-bottom 同义） */
+.activity--with-actions {
+  padding-bottom: 26px;
+}
+.activity:hover :deep(.msg-actions) {
+  opacity: 1;
+  pointer-events: auto;
 }
 /* 组头：一行紧凑的工作条。整行可点（展开/收起） */
 .activity__head {
@@ -343,6 +399,12 @@ function toggleThinking(index: number): void {
   font-weight: 600;
   color: var(--text-1);
   font-variant-numeric: tabular-nums;
+}
+/* 失败组收起后，组头这一行文字是唯一的失败信号（组内红色「失败」被折起来了）：
+ * 与红色图标一起标红，避免「3 步失败」看起来像普通统计。运行中不标红——
+ * 那时文案是「正在工作 2/4 步」，红色会误读成已经失败。 */
+.activity--error:not(.activity--active) .activity__title {
+  color: var(--error);
 }
 /* 当前动作：运行中不断变化的那一段文字，是「它真的在干活」的直接证据 */
 .activity__current {
@@ -408,9 +470,9 @@ function toggleThinking(index: number): void {
 }
 /* 展开区：左侧一条细线把「过程」与正文区分开（Claude 的做法），不再套大卡片 */
 .activity__body {
-  margin: 2px 0 2px 13px;
-  padding-left: 6px;
-  border-left: 1px solid var(--border-soft);
+  margin: 2px 0 2px var(--activity-indent);
+  padding-left: var(--activity-gutter);
+  border-left: var(--activity-rule) solid var(--border-soft);
   display: flex;
   flex-direction: column;
   gap: 1px;

@@ -27,7 +27,7 @@ import { summarizeToolArgs, summarizeToolResult } from '@renderer/utils/toolResu
 import { formatDuration } from '@renderer/utils/duration'
 import { useNowTicker } from '@renderer/composables/useNowTicker'
 import { extractMessageText } from '@shared/message-text'
-import { initialFold, nextFold, type FoldState } from './toolCardFold'
+import { initialFold, isLiveError, nextFold, type FoldState } from './toolCardFold'
 
 /**
  * 工具调用卡片：展示 toolCall 的意图（reason）/ 参数 / 执行状态 / 执行结果。
@@ -277,23 +277,29 @@ const isStreaming = computed(() => !!streamText.value)
 /** 流式输出到达：自动展开卡片并跟随滚动到底部，让用户实时看到命令输出。
  *  注意不要在此解除粘底（pauseStick）：用户贴底确认工具后若解除跟随，
  *  后续输出/新内容增长时视口会脱离底部、不再自动滚底（用户正在底部时本就应继续跟随；
- *  不在底部时 stick 已为 false，展开不会把视口拉回底部）。 */
-watch(streamText, () => {
-  if (!streamText.value) return
-  fold.value = nextFold(fold.value, { type: 'stream' })
-  void nextTick(() => {
-    if (bodyRef.value) bodyRef.value.scrollTop = bodyRef.value.scrollHeight
-  })
-})
+ *  不在底部时 stick 已为 false，展开不会把视口拉回底部）。
+ *  immediate：卡片可能「带着已有输出挂载」（切会话 / 切简约-详细 / 重新挂载），
+ *  此时没有新的增量事件；不立即判定的话，正在吐输出的一步会以收起态出现，
+ *  与规则「有实时输出 → 自动展开」相悖。 */
+watch(
+  streamText,
+  () => {
+    if (!streamText.value) return
+    fold.value = nextFold(fold.value, { type: 'stream' })
+    void nextTick(() => {
+      if (bodyRef.value) bodyRef.value.scrollTop = bodyRef.value.scrollHeight
+    })
+  },
+  { immediate: true }
+)
 
 const canExpand = computed(() => hasArgs.value || hasResult.value || isStreaming.value)
 
 /** 本轮进行中失败 → 展开；本轮结束 → 收回自动展开的那些。
- *  必须带 `endedAt`：历史消息的失败状态由 DB 推导、没有时间戳，若只看全局 isBusy，
- *  用户发下一条消息时所有陈年失败卡会被一起撑开、这一轮结束又收回（每轮闪一次）。 */
-const liveError = computed(
-  () => props.status?.status === 'error' && !!props.status.endedAt && turnBusy.value
-)
+ *  判据见 `isLiveError`：必须同时满足「有 endedAt」「早于本轮起点不算」。后者不可省——
+ *  toolStatus 按 toolCallId 累积、不随轮次清空，上一轮失败的步骤也带 endedAt；只看
+ *  endedAt + isBusy 会让陈年失败卡在每轮开始时被重新撑开一次。 */
+const liveError = computed(() => isLiveError(props.status, chatStore.turnStartedAt, turnBusy.value))
 watch(
   liveError,
   (on) => {
@@ -315,7 +321,10 @@ watch(canExpand, (ok) => {
   fold.value = nextFold(fold.value, { type: 'can-expand', canExpand: ok })
 })
 
-/** 切换「简约 / 详细」：两种视角共享同一套默认态，避免切完一半开一半关。 */
+/** 切换「简约 / 详细」：两种视角共享同一套默认态。
+ *  注意这层 watcher 实际是兜底：两种模式下本卡片的宿主不同（简约在 ActivityGroup 里、
+ *  详细直接在消息行里），切模式必然重挂载，`compact` 不会在存活实例上变化。
+ *  真正兑现「切模式回默认态」的是重挂载 + 两个 immediate 的自动展开判定。 */
 watch(
   () => props.compact,
   () => {
@@ -372,6 +381,21 @@ function onCopyResult(): void {
         </span>
       </div>
       <span class="tool-card__extra">
+        <!-- 折叠态也能复制：结果优先，无结果时复制参数。
+             展开后由「参数 / 结果」分区内的按钮接管，v-if 避免出现两个入口 -->
+        <NButton
+          v-if="!expanded && (hasResult || hasArgs)"
+          quaternary
+          size="tiny"
+          :focusable="false"
+          class="tool-card__copy"
+          :title="hasResult ? '复制结果' : '复制参数'"
+          @click.stop="hasResult ? onCopyResult() : onCopyArgs()"
+        >
+          <template #icon
+            ><NIcon><CopyOutline /></NIcon
+          ></template>
+        </NButton>
         <template v-if="compact">
           <!-- 产物文件：简约行里也要能一眼打开（以前只有详细模式的头部有「预览」，
                简约模式下写文件的卡片没有任何预览入口，产物不在 output/ 时连产物卡都没有） -->
@@ -762,6 +786,17 @@ function onCopyResult(): void {
 }
 .tool-card__extra :deep(.n-tag) {
   flex-shrink: 0;
+}
+/* 折叠态的复制入口：与 extra 其它元素同轴，低调灰、悬停提亮。
+ * naive 把 color 写在元素 inline style 上，只能直接压 .n-button 才盖得住。 */
+.tool-card__extra .tool-card__copy.n-button {
+  height: 22px;
+  width: 22px;
+  padding: 0;
+  color: var(--text-3);
+}
+.tool-card__extra .tool-card__copy.n-button:hover {
+  color: var(--text-1);
 }
 /* 简约行的「预览」：这一行本来就安静，按钮别用主色抢注意力——
  * 常态走 naive 的默认灰（不指定 type），悬停才亮成主色。

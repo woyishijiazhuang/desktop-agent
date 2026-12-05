@@ -26,6 +26,7 @@ import type {
 import ReasoningBlock from './ReasoningBlock.vue'
 import ToolCallCard from './ToolCallCard.vue'
 import ActivityGroup from './ActivityGroup.vue'
+import MessageActions from './MessageActions.vue'
 import { blockToProcessItem } from './processTypes'
 import { isProcessNote } from './processGrouping'
 import type { ProcessItem } from './processTypes'
@@ -387,11 +388,6 @@ function onCopy(): void {
   void copy(resultText.value, '结果')
 }
 
-/** 行级复制：user 取 userText，assistant 取 assistantText。 */
-function onCopyMessage(): void {
-  void copy(isUser.value ? userText.value : assistantText.value, '消息')
-}
-
 function onRegenerate(): void {
   emit('regenerate')
 }
@@ -700,68 +696,68 @@ provide(chatMessageContextKey, messageId)
         <!-- 产物卡片：交付文件点开即预览（技能脚本生成的 Office / 图片 / 网页产物） -->
         <ArtifactStrip v-if="artifactPaths.length > 0" :paths="artifactPaths" />
       </div>
+    </div>
 
-      <!-- 悬停操作条：时间戳 + 复制（始终）+ 撤销文件改动（含 write_file/edit_file 的行）
-           + 回退到此（user 且其后有可回退改动）+ 分支（user）+ 重新生成（仅末条 assistant 且空闲） -->
-      <div class="row__actions">
-        <span v-if="timeText" class="row__time">{{ timeText }}</span>
-        <NButton quaternary size="tiny" :focusable="false" title="复制" @click="onCopyMessage">
-          <template #icon
-            ><NIcon><CopyOutline /></NIcon
-          ></template>
-        </NButton>
-        <template v-for="item in undoItems" :key="item.logId">
-          <NButton
-            v-if="!chatStore.isBusy"
-            quaternary
-            size="tiny"
-            :focusable="false"
-            :title="`撤销这次文件改动：${item.toolName} 对「${item.path}」的改动（恢复到改动前内容）`"
-            @click="onUndoFileChange(item)"
-          >
-            <template #icon
-              ><NIcon><ArrowUndoOutline /></NIcon
-            ></template>
-          </NButton>
-        </template>
+    <!-- 悬停操作条：时间戳 + 复制 + 撤销文件改动（含 write_file/edit_file 的行）
+         + 回退到此（user 且其后有可回退改动）+ 分支（user）+ 重新生成（仅末条 assistant 且空闲）。
+         统一由 MessageActions 渲染，与跨消息工作条共用同一实现与样式。 -->
+    <MessageActions
+      :time="timeText"
+      :copy-text="isUser ? userText : assistantText"
+      copy-label="消息"
+      :align="isUser ? 'right' : 'left'"
+    >
+      <template v-for="item in undoItems" :key="item.logId">
         <NButton
-          v-if="isUser && revertTarget && !chatStore.isBusy"
+          v-if="!chatStore.isBusy"
           quaternary
           size="tiny"
           :focusable="false"
-          title="回退到这里（撤销本条及其后的全部文件改动，对话保留）"
-          @click="onRevert"
+          :title="`撤销这次文件改动：${item.toolName} 对「${item.path}」的改动（恢复到改动前内容）`"
+          @click="onUndoFileChange(item)"
         >
           <template #icon
             ><NIcon><ArrowUndoOutline /></NIcon
           ></template>
         </NButton>
-        <NButton
-          v-if="isUser && messageId !== undefined"
-          quaternary
-          size="tiny"
-          :focusable="false"
-          title="从此消息开启新分支（复制此前历史，可改写后重新提问）"
-          @click="onFork"
-        >
-          <template #icon
-            ><NIcon><GitBranchOutline /></NIcon
-          ></template>
-        </NButton>
-        <NButton
-          v-if="!isUser && isLastMessage && !chatStore.isBusy"
-          quaternary
-          size="tiny"
-          :focusable="false"
-          title="重新生成"
-          @click="onRegenerate"
-        >
-          <template #icon
-            ><NIcon><RefreshOutline /></NIcon
-          ></template>
-        </NButton>
-      </div>
-    </div>
+      </template>
+      <NButton
+        v-if="isUser && revertTarget && !chatStore.isBusy"
+        quaternary
+        size="tiny"
+        :focusable="false"
+        title="回退到这里（撤销本条及其后的全部文件改动，对话保留）"
+        @click="onRevert"
+      >
+        <template #icon
+          ><NIcon><ArrowUndoOutline /></NIcon
+        ></template>
+      </NButton>
+      <NButton
+        v-if="isUser && messageId !== undefined"
+        quaternary
+        size="tiny"
+        :focusable="false"
+        title="从此消息开启新分支（复制此前历史，可改写后重新提问）"
+        @click="onFork"
+      >
+        <template #icon
+          ><NIcon><GitBranchOutline /></NIcon
+        ></template>
+      </NButton>
+      <NButton
+        v-if="!isUser && isLastMessage && !chatStore.isBusy"
+        quaternary
+        size="tiny"
+        :focusable="false"
+        title="重新生成"
+        @click="onRegenerate"
+      >
+        <template #icon
+          ><NIcon><RefreshOutline /></NIcon
+        ></template>
+      </NButton>
+    </MessageActions>
   </div>
 </template>
 
@@ -899,34 +895,12 @@ provide(chatMessageContextKey, messageId)
 }
 
 /*
- * 内联悬停操作条：绝对定位贴在内容正下方（落入 .row 的 padding-bottom 区域），
- * 不参与流内高度计算，从而不影响头像与气泡的居中对齐；hover 显现。
- * 用户行右对齐，助手行左对齐。
+ * 悬停操作条由 MessageActions 渲染：绝对定位贴 .row 底部 4px，落在
+ * .row 的 padding-bottom 预留区内（不参与流内高度，不影响气泡居中）；hover 整行显现。
  */
-.row__actions {
-  position: absolute;
-  top: calc(100% + 4px);
-  left: 0;
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  opacity: 0;
-  transition: opacity 0.15s ease;
-  pointer-events: none;
-}
-.row--user .row__actions {
-  left: auto;
-  right: 0;
-}
-.row:hover .row__actions {
+.row:hover :deep(.msg-actions) {
   opacity: 1;
   pointer-events: auto;
-}
-.row__time {
-  font-size: 11px;
-  color: var(--text-3);
-  margin-right: 4px;
-  white-space: nowrap;
 }
 
 /* ===== toolResult 卡片（结构与工具调用卡片一致） ===== */

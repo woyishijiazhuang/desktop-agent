@@ -139,6 +139,23 @@ export const useChatStore = defineStore('chat', () => {
   const isBusy = computed(() => current.value?.isBusy ?? false)
   const error = computed<string | null>(() => current.value?.error ?? null)
   const toolStatus = computed<Record<string, ToolStatus>>(() => current.value?.toolStatus ?? {})
+  /**
+   * 本轮起点：最后一条 user 消息的时间戳（无则 0 = 未知）。
+   *
+   * toolStatus 按 toolCallId 累积、不随轮次清空，所以「上一轮失败的那一步」在本进程内
+   * 始终带着 endedAt。只看 endedAt + isBusy 无法区分它属于哪一轮——每发一条新消息，
+   * 此前所有失败卡都会被重新撑开一次再收回（每轮闪一下）。折叠判定需要这条边界：
+   * 一步的 endedAt 早于本轮起点，就是历史失败，不参与自动展开。
+   */
+  const turnStartedAt = computed<number>(() => {
+    const list = current.value?.messages ?? []
+    for (let i = list.length - 1; i >= 0; i--) {
+      const m = list[i] as { role?: string; timestamp?: number }
+      if (m.role !== 'user') continue
+      return typeof m.timestamp === 'number' && m.timestamp > 0 ? m.timestamp : 0
+    }
+    return 0
+  })
   const lastTurnFailed = computed(() => current.value?.lastTurnFailed ?? false)
   const hasMore = computed(() => current.value?.hasMore ?? false)
   const oldestLoadedId = computed<number | null>(() => current.value?.oldestLoadedId ?? null)
@@ -697,6 +714,7 @@ export const useChatStore = defineStore('chat', () => {
     isBusy,
     error,
     toolStatus,
+    turnStartedAt,
     currentModelKey,
     currentThinkingLevel,
     compressLastIndex,

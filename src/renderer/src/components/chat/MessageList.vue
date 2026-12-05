@@ -22,6 +22,7 @@ import WelcomeView from './WelcomeView.vue'
 import { contentToProcessItems, type OutlineItem, type ProcessItem } from './processTypes'
 import { isFoldableContent } from './processGrouping'
 import { extractUserText } from '@renderer/utils/messageText'
+import { extractMessageText } from '@shared/message-text'
 import { useStableMessageKeys } from '@renderer/composables/useStableMessageKeys'
 import { provideStickToBottomPause } from '@renderer/composables/useStickToBottomPause'
 import { useChatStore } from '@renderer/store/useChatStore'
@@ -94,6 +95,17 @@ interface LayoutTurn {
   isCompressBoundary: boolean
   /** 组内最后一条消息的 DB id（data-mid，搜索定位落在本组时用） */
   anchorId: number | null
+  /** 组内最后一条消息的时间（HH:mm），供工作条的悬停操作条展示 */
+  time: string
+  /** 组内所有过渡说明拼接（工作条复制内容）；为空时操作条只显示时间 */
+  copyText: string
+}
+
+/** 时间戳 → HH:mm（工作条操作条用，与消息行的时间格式一致）。 */
+function hhmm(ts?: number): string {
+  if (!ts) return ''
+  const d = new Date(ts)
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
 }
 
 type LayoutRow = LayoutItem | LayoutTurn
@@ -232,7 +244,9 @@ const layout = computed<LayoutRow[]>(() => {
           items: [],
           matchedToolResults: new Map(),
           isCompressBoundary: false,
-          anchorId: null
+          anchorId: null,
+          time: '',
+          copyText: ''
         }
       }
       turn.items.push(...items)
@@ -241,6 +255,11 @@ const layout = computed<LayoutRow[]>(() => {
       }
       turn.isCompressBoundary = turn.isCompressBoundary || !!item.isCompressBoundary
       if (m.id !== undefined) turn.anchorId = m.id
+      // 时间取组内最后一条（有则覆盖，历史消息无时间戳时保留前值）
+      turn.time = hhmm((item.message as { timestamp?: number }).timestamp) || turn.time
+      // 可复制文本：组内被折叠消息的过渡说明（长正文不会被折进来）
+      const txt = extractMessageText(m.content)
+      if (txt) turn.copyText += (turn.copyText ? '\n' : '') + txt
       continue
     }
     flush()
@@ -965,6 +984,10 @@ watch(
                 :items="item.items"
                 :statuses="chatStore.toolStatus"
                 :results="item.matchedToolResults"
+                :live="isBusy && i === layout.length - 1"
+                :time="item.time"
+                :copy-text="item.copyText"
+                show-actions
                 :data-mid="item.anchorId ?? undefined"
                 class="message-list__turn"
               />
@@ -1075,10 +1098,8 @@ watch(
 .message-list__content--outline {
   padding-right: 44px;
 }
-/* 简约模式的工作条：与消息行取同一段垂直呼吸（.row 用 padding-bottom 26px） */
-.message-list__turn {
-  padding-bottom: 20px;
-}
+/* 简约模式的工作条：底部留白由 ActivityGroup 的 .activity--with-actions 统一管理
+ * （为悬停操作条预留，与 .row 的 padding-bottom 同义） */
 
 /* 历史分页哨兵：默认零高，加载时显示提示文案 */
 .message-list__sentinel {
