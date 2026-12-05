@@ -67,6 +67,9 @@ jobs:
     # 一个平台挂了另一个仍把产物传上去
     strategy:
       fail-fast: false
+      # 两个平台都往同一个 Release 上传资产与 latest*.yml，并发写会互相踩
+      # （实测并发时 macOS 那侧在最后更新元数据阶段失败，dmg/zip 已传、latest-mac.yml 丢失）
+      max-parallel: 1
       matrix:
         include:
           - name: Windows x64
@@ -101,4 +104,23 @@ jobs:
       # 按 package.json 版本找到 v1.3.0 这个 Release，上传安装包与 latest*.yml / blockmap，
       # 应用内 electron-updater 就靠这些元数据判断更新
       - name: 打包并上传到 Release
-        run: pnpm exec electron-builder ${{ matrix.args }} --publish always
+        id: pack
+        shell: bash
+        run: |
+          set -o pipefail
+          pnpm exec electron-builder ${{ matrix.args }} --publish always 2>&1 | tee pack.log
+
+      # 失败时把关键错误打进注解：Actions 原始日志要登录才能看，注解是公开可读的，
+      # 排查线上发版失败时不用再让谁去翻日志
+      - name: 失败原因
+        if: failure()
+        shell: bash
+        run: |
+          {
+            echo "### ${{ matrix.name }} 打包失败"
+            echo '```'
+            tail -40 pack.log 2>/dev/null || echo '（没有 pack.log）'
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          MSG=$(grep -E '⨯|Error:|error |failed' pack.log 2>/dev/null | tail -6 | tr '\n' ' ')
+          echo "::error::${MSG:0:900}"
