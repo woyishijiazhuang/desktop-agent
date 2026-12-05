@@ -82,7 +82,7 @@
 - **系统通知**：notifier（Electron Notification，设置开关控制，点击唤窗/打开文件）+ `notify` 工具（Agent 请求「完成后通知我」）；触发场景：任务失败、prompt 兜底失败、设置页测试
 - **多工作区多窗口**：工作区 = 项目目录，每工作区独立窗口 + 会话列表隔离 + 项目级 agent.md 记忆 + 独立主题色；侧栏工作区标识卡、设置页工作区管理，启动恢复多窗口
 - 开机自启开关、窗口置顶（状态跟踪）
-- **全局快捷键呼出：未实现**（仅窗内 Cmd+N 新建对话）
+- **全局快捷键呼出**：默认 `Ctrl/⌘ + Shift + Space`，设置页可重录、可整体关闭，注册冲突会提示换组合
 
 **设置与外观**
 
@@ -235,7 +235,7 @@
 MCP（stdio/HTTP）、子代理委派（task：plan 只读 / general 全量 + 并行）、计划模式（规划→审批→执行）、在线技能市场均已就位，编排层已不再是瓶颈。**定时任务已落地**（一次 / 每 N 分钟 / 每天 / 每周，主进程轮询触发、复用后台会话与系统通知、无人值守自动放行危险工具但破坏性命令仍需人工）。**动手能力（浏览器 / 桌面 GUI）已由内置 MCP 预设覆盖**：Playwright（网页自动化）与 computer-use（跨平台桌面操控）随包播种、默认关闭、按 `mcp_call` 走危险工具确认，无需再为引入 playwright/CDP 自研运行时。剩余缺口是产品化——登录态复用、过程可见与接管、computer-use 逐次确认、免本机 Node 依赖。代码沙箱已落地为 bash 进程级隔离（macOS Seatbelt / Linux bwrap / Windows AppContainer，文件域为应用层路径判定，见 [bash-sandbox-research.md](bash-sandbox-research.md)）。
 
 **4. 桌面基建已补齐，只剩自动更新发布链路**
-托盘驻留、系统通知、多工作区独立窗口、开机自启、窗口置顶、日志/崩溃本地收集、全局快捷键呼出（默认 `Ctrl/⌘ + Shift + Space`，设置页可重录、可整体关闭，注册冲突会提示换组合）均已补齐；自动更新已引入 electron-updater（检查/下载/安装/启动自动检查，仅打包版可用）。仍缺：自动更新的真实 publish 源（electron-builder.yml publish 仍为 example.com 占位，macOS 需 notarize）。面向真实分发前必须补齐。
+托盘驻留、系统通知、多工作区独立窗口、开机自启、窗口置顶、日志/崩溃本地收集、全局快捷键呼出（默认 `Ctrl/⌘ + Shift + Space`，设置页可重录、可整体关闭，注册冲突会提示换组合）均已补齐；自动更新已引入 electron-updater（检查/下载/安装/启动自动检查，仅打包版可用），发布源为 GitHub Releases（`woyishijiazhuang/desktop-agent`）。仍缺：**macOS 公证（notarize: false）与 Windows 代码签名**——面向真实分发前必须补齐，否则用户首次打开会被 Gatekeeper / SmartScreen 拦截。
 
 **5. 会话资产已可回流，缺备份包与分享**
 导出（MD/JSON）、导入（JSON → 新会话，同机自动复制附件、缺失降级文字占位）与分支（fork 到新会话）均已支持；整库迁移可在设置页一键打开数据目录（`data.db` + `attachments/`）整目录复制。仍缺：一键备份包（zip）/恢复向导、消息分享。
@@ -259,7 +259,7 @@ MCP（stdio/HTTP）、子代理委派（task：plan 只读 / general 全量 + �
 5. ✅ 语音输入/输出闭环（Silero VAD + MiMo ASR/TTS，流式朗读 + barge-in）
 6. ✅ 分支对话（消息级 fork 至新会话）
 
-**P1（桌面化能力）** 7. ✅ 系统托盘驻留（关闭到托盘开关 + 托盘菜单）8. ✅ 系统通知（Agent 完成/失败 + notify 工具）9. ✅ 全局快捷键呼出（默认 Ctrl/⌘+Shift+Space，设置页可重录、可关闭，冲突提示）10. ◐ 自动更新（electron-updater 已实现检查/下载/安装/启动自动检查，仅打包版）—— 待做：真实 publish 源 + macOS notarize（分发前必做）11. ✅ 开机自启 / 窗口置顶开关 12. ✅ 日志与崩溃上报（electron-log + crashReporter 本地，设置页查看/清空）13. ✅ 多工作区多窗口（工作区 = 项目目录 + 独立窗口/会话/agent.md）
+**P1（桌面化能力）** 7. ✅ 系统托盘驻留（关闭到托盘开关 + 托盘菜单）8. ✅ 系统通知（Agent 完成/失败 + notify 工具）9. ✅ 全局快捷键呼出（默认 Ctrl/⌘+Shift+Space，设置页可重录、可关闭，冲突提示）10. ◐ 自动更新（electron-updater 已实现检查/下载/安装/启动自动检查，仅打包版）—— 发布源已接 GitHub Releases；待做：macOS 公证 + Windows 代码签名（分发前必做）11. ✅ 开机自启 / 窗口置顶开关 12. ✅ 日志与崩溃上报（electron-log + crashReporter 本地，设置页查看/清空）13. ✅ 多工作区多窗口（工作区 = 项目目录 + 独立窗口/会话/agent.md）
 
 **P2（Agent 生态）** 14. ✅ MCP client（stdio/HTTP 双传输，设置页 CRUD/测试/状态，工具注入，变更自动 reload）15. ✅ 本地知识库 RAG（OpenAI 兼容 Embedding + FTS5 余弦混合检索，文档管理 UI）16. ◐ 长期记忆（可编辑条目 + 全量固化注入）—— 待做：相关度向量注入（复用 embedding 架构为记忆域补向量）17. ✅ 多 Agent 子代理与计划模式（task：plan/general 委派 + 并行；enter/exit_plan_mode + 审批条）18. ✅ 在线技能市场（字节/腾讯双源：搜索 → 安装 → 发现闭环）19. ✅ 定时任务（一次 / 每 N 分钟 / 每天 / 每周；主进程 30s 轮询触发，复用后台会话 + 系统通知，无人值守自动放行危险工具、破坏性命令仍需人工；设置页「定时任务」tab 增删改 / 启停 / 立即运行）
 
