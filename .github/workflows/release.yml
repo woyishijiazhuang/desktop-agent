@@ -25,12 +25,26 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           NOTES_FILE=".github/release-notes/${GITHUB_REF_NAME}.md"
-          # 幂等：重推 tag 或手动重跑时，已有 Release 就只更新说明，不重复创建
-          if gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
+          REPO="${GITHUB_REPOSITORY}"
+
+          # 按 tag 查询看不见 draft（删除 tag 会让原 Release 变成 draft），
+          # 所以先按列表取同 tag 的 id，才能覆盖到 draft 那一条。
+          SAME_ID=$(gh api "repos/${REPO}/releases?per_page=100" \
+            --jq ".[] | select(.tag_name == \"${GITHUB_REF_NAME}\") | .id" | head -1)
+          echo "同 tag 的 Release id: ${SAME_ID:-无}"
+
+          if [ -n "$SAME_ID" ]; then
+            # 已存在：更新说明并确保是已发布状态（draft=false），不重复创建
             if [ -f "$NOTES_FILE" ]; then
-              gh release edit "${GITHUB_REF_NAME}" --notes-file "$NOTES_FILE"
+              gh api -X PATCH "repos/${REPO}/releases/${SAME_ID}" \
+                -F draft=false \
+                -f name="${GITHUB_REF_NAME}" \
+                -F body=@"${NOTES_FILE}" > /dev/null
+              echo "已更新并发布 ${GITHUB_REF_NAME}"
             else
-              echo "Release ${GITHUB_REF_NAME} 已存在，且没有版本说明文件，跳过"
+              gh api -X PATCH "repos/${REPO}/releases/${SAME_ID}" \
+                -F draft=false > /dev/null
+              echo "已重新发布 ${GITHUB_REF_NAME}（无版本说明文件）"
             fi
           elif [ -f "$NOTES_FILE" ]; then
             gh release create "${GITHUB_REF_NAME}" \
