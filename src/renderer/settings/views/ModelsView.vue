@@ -6,6 +6,7 @@ import ProviderDialog from '../components/ProviderDialog.vue'
 import AddModelsDialog from '../components/AddModelsDialog.vue'
 import ModelParamsDialog from '../components/ModelParamsDialog.vue'
 import SystemPromptEditor from '../components/SystemPromptEditor.vue'
+import UsagePanel from '../components/UsagePanel.vue'
 import { useModelConfigsStore } from '@renderer/store/useModelConfigsStore'
 import { useSettingsStore } from '@renderer/store/useSettingsStore'
 import { formatContextWindow } from '@renderer/utils/format'
@@ -289,7 +290,7 @@ async function onApplyPromptToAll(): Promise<void> {
         </div>
       </NCard>
 
-      <NCard size="small" class="settings-card">
+      <NCard size="small" class="settings-card" data-setting-key="defaultSystemPrompt">
         <template #header>
           <span>默认系统提示</span>
         </template>
@@ -438,6 +439,14 @@ async function onApplyPromptToAll(): Promise<void> {
       :editing="editingProvider"
       @saved="onProviderSaved"
     />
+    <!-- 用量统计：按模型的调用与花费，与模型配置同页（原为独立 tab，颗粒度太小） -->
+    <NCard size="small" class="settings-card">
+      <template #header>
+        <span>用量统计</span>
+      </template>
+      <UsagePanel :active="true" />
+    </NCard>
+
     <!-- 批量添加模型 -->
     <AddModelsDialog v-model:show="addModelsShow" :provider="addModelsProvider" />
     <!-- 单模型参数 -->

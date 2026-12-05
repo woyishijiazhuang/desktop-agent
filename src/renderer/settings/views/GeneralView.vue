@@ -288,7 +288,7 @@ onMounted(async () => {
         <span>通用</span>
       </template>
       <p class="settings-card__desc">应用外观与桌面行为。</p>
-      <div class="data-row">
+      <div data-setting-key="window.titleBarMode" class="data-row">
         <div class="data-row__info">
           <span class="data-row__label">标题栏</span>
           <span class="data-row__hint">
@@ -301,7 +301,7 @@ onMounted(async () => {
           <NRadioButton value="native">原生</NRadioButton>
         </NRadioGroup>
       </div>
-      <div class="data-row data-row--gap">
+      <div data-setting-key="appearance.theme" class="data-row data-row--gap">
         <div class="data-row__info">
           <span class="data-row__label">主题</span>
           <span class="data-row__hint">「跟随系统」会随操作系统的深浅色自动切换</span>
@@ -312,14 +312,14 @@ onMounted(async () => {
           <NRadioButton value="system">跟随系统</NRadioButton>
         </NRadioGroup>
       </div>
-      <div class="data-row data-row--gap">
+      <div data-setting-key="appearance.themeColor" class="data-row data-row--gap">
         <div class="data-row__info">
           <span class="data-row__label">默认主题色</span>
           <span class="data-row__hint">未单独设置主题色的工作区使用此颜色</span>
         </div>
         <ThemeColorPicker :model-value="defaultColor" @update:model-value="onDefaultColorChange" />
       </div>
-      <div class="data-row data-row--gap">
+      <div data-setting-key="chat.displayMode" class="data-row data-row--gap">
         <div class="data-row__info">
           <span class="data-row__label">对话展示</span>
           <span class="data-row__hint">
@@ -343,7 +343,7 @@ onMounted(async () => {
           @update:value="onAutoLaunchChange"
         />
       </div>
-      <div class="data-row data-row--gap">
+      <div data-setting-key="window.closeToTray" class="data-row data-row--gap">
         <div class="data-row__info">
           <span class="data-row__label">关闭到托盘</span>
           <span class="data-row__hint">
@@ -352,14 +352,14 @@ onMounted(async () => {
         </div>
         <NSwitch :value="settings.closeToTray" @update:value="onCloseToTrayChange" />
       </div>
-      <div class="data-row data-row--gap">
+      <div data-setting-key="window.alwaysOnTop" class="data-row data-row--gap">
         <div class="data-row__info">
           <span class="data-row__label">窗口置顶</span>
           <span class="data-row__hint">始终置顶显示，不被其他窗口遮挡</span>
         </div>
         <NSwitch :value="windowStore.state.isAlwaysOnTop" @update:value="onAlwaysOnTopChange" />
       </div>
-      <div class="data-row data-row--gap">
+      <div data-setting-key="notificationsEnabled" class="data-row data-row--gap">
         <div class="data-row__info">
           <span class="data-row__label">桌面通知</span>
           <span class="data-row__hint">任务出错或主动调用通知工具时弹出系统桌面通知</span>
@@ -377,7 +377,7 @@ onMounted(async () => {
           </NButton>
         </NSpace>
       </div>
-      <div class="data-row data-row--gap">
+      <div data-setting-key="permission.autoApprove" class="data-row data-row--gap">
         <div class="data-row__info">
           <span class="data-row__label">跳过工具确认</span>
           <span class="data-row__hint">
@@ -390,7 +390,7 @@ onMounted(async () => {
           @update:value="onPermissionAutoApproveChange"
         />
       </div>
-      <div class="data-row data-row--gap">
+      <div data-setting-key="permission.timeoutSec" class="data-row data-row--gap">
         <div class="data-row__info">
           <span class="data-row__label">工具确认超时</span>
           <span class="data-row__hint">
@@ -408,7 +408,7 @@ onMounted(async () => {
           <template #suffix>秒</template>
         </NInputNumber>
       </div>
-      <div class="data-row data-row--gap">
+      <div data-setting-key="maxTurnsPerRun" class="data-row data-row--gap">
         <div class="data-row__info">
           <span class="data-row__label">最大轮次</span>
           <span class="data-row__hint">
@@ -458,14 +458,14 @@ onMounted(async () => {
       <p class="settings-card__desc">
         在任何应用中按下组合键即可呼出主窗口，窗口已在前台时再次按下则隐藏。按键可在下方重新录制，也可整体关闭。
       </p>
-      <div class="data-row">
+      <div data-setting-key="shortcut.enabled" class="data-row">
         <div class="data-row__info">
           <span class="data-row__label">启用</span>
           <span class="data-row__hint">关闭后不占用任何系统级按键</span>
         </div>
         <NSwitch :value="settings.globalShortcutEnabled" @update:value="onShortcutToggle" />
       </div>
-      <div class="data-row data-row--gap">
+      <div data-setting-key="shortcut.accelerator" class="data-row data-row--gap">
         <div class="data-row__info">
           <span class="data-row__label">呼出快捷键</span>
           <span class="data-row__hint">

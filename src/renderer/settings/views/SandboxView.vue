@@ -37,6 +37,13 @@ const cats: ListCat[] = [
   }
 ]
 
+/** 分类 → 设置键：搜索命中「可写目录」等条目时要能定位到这张卡。 */
+const CAT_SETTING_KEYS: Record<ListCat['id'], string> = {
+  writable: 'sandbox.writableRoots',
+  denyRead: 'sandbox.denyReadRoots',
+  network: 'sandbox.networkAllowlist'
+}
+
 /** 各分类草稿（编辑本地，点保存提交）。 */
 const drafts = ref<Record<string, string[]>>({ writable: [], denyRead: [], network: [] })
 /** 各分类「新增」输入框内容。 */
@@ -216,7 +223,7 @@ async function installWindowsSandbox(): Promise<void> {
       </template>
     </NCard>
 
-    <NCard size="small" class="settings-card">
+    <NCard size="small" class="settings-card" data-setting-key="sandbox.enabled">
       <template #header>
         <span>沙箱总开关</span>
       </template>
@@ -237,7 +244,7 @@ async function installWindowsSandbox(): Promise<void> {
       </NAlert>
     </NCard>
 
-    <NCard size="small" class="settings-card">
+    <NCard size="small" class="settings-card" data-setting-key="sandbox.escalationEnabled">
       <template #header>
         <span>沙箱提权</span>
       </template>
@@ -262,7 +269,13 @@ async function installWindowsSandbox(): Promise<void> {
       </NAlert>
     </NCard>
 
-    <NCard v-for="cat in cats" :key="cat.id" size="small" class="settings-card">
+    <NCard
+      v-for="cat in cats"
+      :key="cat.id"
+      size="small"
+      class="settings-card"
+      :data-setting-key="CAT_SETTING_KEYS[cat.id]"
+    >
       <template #header>
         <span>{{ cat.label }}</span>
       </template>

@@ -31,21 +31,19 @@ const routes: RouteRecordRaw[] = [
         name: 'settings-models',
         component: () => import('../views/ModelsView.vue')
       },
-      {
-        path: 'usage',
-        name: 'settings-usage',
-        component: () => import('../views/UsageView.vue')
-      },
+      // 历史入口：用量已并入模型页（颗粒度太小的独立 tab 收敛掉），老链接仍能到达
+      { path: 'usage', redirect: () => ({ name: 'settings-models' }) },
       {
         path: 'tools',
         name: 'settings-tools',
         component: () => import('../views/ToolsView.vue')
       },
+      // 历史入口：技能 / MCP 已并入工具页，用 section 落到对应分段
       {
         path: 'skills',
-        name: 'settings-skills',
-        component: () => import('../views/SkillsView.vue')
+        redirect: () => ({ name: 'settings-tools', query: { section: 'skills' } })
       },
+      { path: 'mcp', redirect: () => ({ name: 'settings-tools', query: { section: 'mcp' } }) },
       {
         path: 'sandbox',
         name: 'settings-sandbox',
@@ -60,11 +58,6 @@ const routes: RouteRecordRaw[] = [
         path: 'knowledge',
         name: 'settings-knowledge',
         component: () => import('../views/KnowledgeView.vue')
-      },
-      {
-        path: 'mcp',
-        name: 'settings-mcp',
-        component: () => import('../views/McpView.vue')
       },
       {
         path: 'voice',

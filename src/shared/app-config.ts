@@ -230,6 +230,78 @@ export const SETTINGS_TAB_KEYS: SettingsTabKey[] = [
   'about'
 ]
 
+/**
+ * 左栏导航分组：只决定**怎么排**，不影响路由与持久化（仍用 SettingsTabKey）。
+ *
+ * 分组依据是「用户为什么要进来」而不是代码模块：
+ * - 常规：装好之后很少再动（外观、工作区）
+ * - 智能体：决定 Agent 能干什么（模型、工具与技能、记忆、知识库、语音）
+ * - 自动化与安全：会自己跑起来的部分（定时任务）与它的边界（沙箱）
+ * - 系统：排障与版本信息
+ */
+export interface SettingsNavGroup {
+  key: string
+  label: string
+  tabs: SettingsTabKey[]
+}
+
+export const SETTINGS_NAV_GROUPS: SettingsNavGroup[] = [
+  { key: 'common', label: '常规', tabs: ['general', 'workspace'] },
+  { key: 'agent', label: '智能体', tabs: ['models', 'tools', 'memory', 'knowledge', 'voice'] },
+  { key: 'ops', label: '自动化与安全', tabs: ['schedule', 'sandbox'] },
+  { key: 'system', label: '系统', tabs: ['data', 'about'] }
+]
+
+/**
+ * 历史 tab 键 → 现在的位置。
+ *
+ * 为什么保留而不是直接删：`ui.settingsTab` 已存在老用户的库里、Agent 的
+ * `app_settings` 工具也会按 tab 名指路，删键会让这些输入变成非法值回退到「通用」。
+ * 保留旧键（仍在 SETTINGS_TAB_KEYS 里）+ 本映射，老入口能落到合并后的**对应分段**。
+ */
+export const SETTINGS_TAB_ALIASES: Partial<
+  Record<SettingsTabKey, { tab: SettingsTabKey; section?: string }>
+> = {
+  usage: { tab: 'models' },
+  skills: { tab: 'tools', section: 'skills' },
+  mcp: { tab: 'tools', section: 'mcp' }
+}
+
+/**
+ * 把任意 tab 输入归一化成「现在该去哪」：
+ * 合法新键原样返回；历史键走别名；未知值返回 null（调用方自行回退）。
+ */
+export function resolveSettingsNav(tab: string): { tab: SettingsTabKey; section?: string } | null {
+  const alias = SETTINGS_TAB_ALIASES[tab as SettingsTabKey]
+  if (alias) return alias
+  if (SETTINGS_TAB_KEYS.includes(tab as SettingsTabKey)) return { tab: tab as SettingsTabKey }
+  return null
+}
+
+/** 左栏实际渲染的项（合并后）；与 SETTINGS_TAB_KEYS 的差集就是已合并的历史键。 */
+export const SETTINGS_NAV_TABS: SettingsTabKey[] = SETTINGS_NAV_GROUPS.flatMap((g) => g.tabs)
+
+/**
+ * tab 的人话名（导航、搜索结果「所在页」、提示文案共用一份，避免各写一套）。
+ * 历史键保留旧名：重定向提示仍要能说出用户点的是什么。
+ */
+export const SETTINGS_TAB_LABELS: Record<SettingsTabKey, string> = {
+  general: '通用',
+  workspace: '工作区',
+  models: '模型',
+  usage: '用量',
+  tools: '工具与技能',
+  skills: '技能',
+  sandbox: '沙箱',
+  memory: '长期记忆',
+  knowledge: '知识库',
+  mcp: 'MCP',
+  voice: '语音',
+  schedule: '定时任务',
+  data: '数据与诊断',
+  about: '关于'
+}
+
 /** settings 表中存储的「设置窗口当前激活 tab」key。 */
 export const SETTING_SETTINGS_TAB = SETTING_KEYS.settingsTab
 

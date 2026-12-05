@@ -53,7 +53,7 @@ onMounted(() => {
       <template #header>
         <span>软件更新</span>
       </template>
-      <div class="data-row">
+      <div data-setting-key="autoUpdate.enabled" class="data-row">
         <div class="data-row__info">
           <span class="data-row__label">启动时自动检查</span>
           <span class="data-row__hint">每次启动应用后自动检查 GitHub Releases 是否有新版本</span>

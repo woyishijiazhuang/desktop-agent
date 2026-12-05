@@ -27,6 +27,7 @@ import {
   SETTING_THEME_MODE,
   THINKING_LEVELS,
   SETTINGS_TAB_KEYS,
+  SETTINGS_NAV_TABS,
   type SettingsTabKey
 } from '../types'
 import { listTools } from './index'
@@ -460,8 +461,8 @@ const FOCUSABLE_KEYS = new Set(['webSearchApiKey', 'voice.apiKey'])
 
 const openParams = Type.Object({
   tab: Type.String({
-    description:
-      '要打开的设置分类：general / workspace / models / usage / tools / skills / sandbox / memory / knowledge / mcp / voice / schedule / data / about。'
+    // 由导航结构生成：以后合并/新增分类，描述不会过期
+    description: `要打开的设置分类：${SETTINGS_NAV_TABS.join(' / ')}。已合并进其它页的旧分类（usage / skills / mcp）仍可传，会自动落到对应页面。`
   }),
   key: Type.Optional(
     Type.String({

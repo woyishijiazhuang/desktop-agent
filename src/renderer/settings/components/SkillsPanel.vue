@@ -2,10 +2,10 @@
 import { computed } from 'vue'
 import { NCard, NSwitch, useMessage } from 'naive-ui'
 import { useSettingsStore } from '@renderer/store/useSettingsStore'
-import FindSkillCard from '../components/FindSkillCard.vue'
-import InstalledSkillsCard from '../components/InstalledSkillsCard.vue'
-import RuntimeEnvCard from '../components/RuntimeEnvCard.vue'
-import ToolSwitches from '../components/ToolSwitches.vue'
+import FindSkillCard from './FindSkillCard.vue'
+import InstalledSkillsCard from './InstalledSkillsCard.vue'
+import RuntimeEnvCard from './RuntimeEnvCard.vue'
+import ToolSwitches from './ToolSwitches.vue'
 
 /** 技能域工具。find_skill 开关已并入 FindSkillCard，这里只列安装/读取技能。 */
 const SKILL_TOOLS = new Set(['install_skill', 'read_skill'])
@@ -33,7 +33,7 @@ async function onToggleEnabled(v: boolean): Promise<void> {
         使用本地技能。关闭总开关后技能相关工具将被停用（Agent 调用会收到「已停用」提示），
         下方的工具开关同时禁用；开关即时生效，不中断当前对话。
       </p>
-      <div class="data-row">
+      <div data-setting-key="skillsEnabled" class="data-row">
         <div class="data-row__info">
           <span class="data-row__label">启用本地技能</span>
           <span class="data-row__hint">关闭后技能工具不可调用，但 Agent 上下文保持不变</span>

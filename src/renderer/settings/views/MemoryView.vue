@@ -150,7 +150,7 @@ onMounted(load)
         记忆在会话首次创建时随系统提示词全量注入并保持不变；新增或编辑后的记忆仅对尚未创建的会话生效（当前会话内的
         Agent 可通过记忆工具实时查看）。 可直接在下方手动添加、编辑或删除记忆条目。
       </p>
-      <div class="data-row">
+      <div data-setting-key="memoryEnabled" class="data-row">
         <div class="data-row__info">
           <span class="data-row__label">启用长期记忆</span>
           <span class="data-row__hint">控制记忆读写工具是否可用；已注入的记忆不受影响</span>

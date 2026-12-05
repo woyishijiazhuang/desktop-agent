@@ -139,7 +139,7 @@ const voiceOptions = VOICE_PRESETS.map((v) => ({ label: v.name, value: v.id }))
         申请。
       </p>
 
-      <div class="data-row">
+      <div data-setting-key="voice.apiKey" class="data-row">
         <div class="data-row__info">
           <span class="data-row__label">MiMo API Key</span>
           <span class="data-row__hint">
@@ -154,7 +154,6 @@ const voiceOptions = VOICE_PRESETS.map((v) => ({ label: v.name, value: v.id }))
             placeholder="输入 MiMo API key"
             style="width: 260px"
             :disabled="savingKey || settings.voiceHasApiKey"
-            data-setting-key="voice.apiKey"
             @keydown.enter="onSaveKey"
           />
           <NButton
@@ -173,7 +172,7 @@ const voiceOptions = VOICE_PRESETS.map((v) => ({ label: v.name, value: v.id }))
         </NSpace>
       </div>
 
-      <div class="data-row data-row--gap">
+      <div data-setting-key="voice.region" class="data-row data-row--gap">
         <div class="data-row__info">
           <span class="data-row__label">接入区域</span>
           <span class="data-row__hint"
@@ -189,7 +188,7 @@ const voiceOptions = VOICE_PRESETS.map((v) => ({ label: v.name, value: v.id }))
         />
       </div>
 
-      <div class="data-row data-row--gap">
+      <div data-setting-key="voice.language" class="data-row data-row--gap">
         <div class="data-row__info">
           <span class="data-row__label">识别语言</span>
           <span class="data-row__hint">指定语言可提升识别准确率；中英混说建议「自动识别」</span>
@@ -203,7 +202,7 @@ const voiceOptions = VOICE_PRESETS.map((v) => ({ label: v.name, value: v.id }))
         />
       </div>
 
-      <div class="data-row data-row--gap">
+      <div data-setting-key="voice.ttsVoice" class="data-row data-row--gap">
         <div class="data-row__info">
           <span class="data-row__label">朗读音色</span>
           <span class="data-row__hint">AI 回复的朗读声线</span>
@@ -217,7 +216,7 @@ const voiceOptions = VOICE_PRESETS.map((v) => ({ label: v.name, value: v.id }))
         />
       </div>
 
-      <div class="data-row data-row--gap">
+      <div data-setting-key="voice.ttsStyle" class="data-row data-row--gap">
         <div class="data-row__info">
           <span class="data-row__label">朗读风格</span>
           <span class="data-row__hint">自然语言描述，如「温柔、口语化、语速适中」；留空用默认</span>
@@ -230,7 +229,7 @@ const voiceOptions = VOICE_PRESETS.map((v) => ({ label: v.name, value: v.id }))
         />
       </div>
 
-      <div class="data-row data-row--gap">
+      <div data-setting-key="voice.silenceSec" class="data-row data-row--gap">
         <div class="data-row__info">
           <span class="data-row__label">断句静音时长</span>
           <span class="data-row__hint"
@@ -250,7 +249,7 @@ const voiceOptions = VOICE_PRESETS.map((v) => ({ label: v.name, value: v.id }))
         </NInputNumber>
       </div>
 
-      <div class="data-row data-row--gap">
+      <div data-setting-key="voice.fastChannel" class="data-row data-row--gap">
         <div class="data-row__info">
           <span class="data-row__label">语音快通道</span>
           <span class="data-row__hint">
@@ -261,7 +260,7 @@ const voiceOptions = VOICE_PRESETS.map((v) => ({ label: v.name, value: v.id }))
         <NSwitch :value="settings.voiceFastChannel" @update:value="onFastChannelChange" />
       </div>
 
-      <div class="data-row data-row--gap">
+      <div data-setting-key="voice.toolPhrases" class="data-row data-row--gap">
         <div class="data-row__info">
           <span class="data-row__label">工具调用播报</span>
           <span class="data-row__hint">

@@ -62,7 +62,7 @@ function openHomepage(): void {
 </script>
 
 <template>
-  <NCard size="small" class="settings-card">
+  <NCard size="small" class="settings-card" data-setting-key="findSkillSource">
     <template #header>
       <span>技能搜索（Find Skill）</span>
     </template>

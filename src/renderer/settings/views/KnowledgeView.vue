@@ -294,7 +294,7 @@ onMounted(async () => {
         嵌入模型用于文档向量化与语义检索：可直接复用已添加的模型（许多对话模型同样提供嵌入接口），
         或单独配置一个自定义嵌入端点。
       </p>
-      <div class="data-row">
+      <div data-setting-key="kbEnabled" class="data-row">
         <div class="data-row__info">
           <span class="data-row__label">启用知识库</span>
           <span class="data-row__hint">关闭后 Agent 不再检索知识库</span>
@@ -303,7 +303,7 @@ onMounted(async () => {
       </div>
 
       <!-- embedding 配置 -->
-      <div class="data-row data-row--gap kb-embed">
+      <div data-setting-key="kb.embeddingConfig" class="data-row data-row--gap kb-embed">
         <div class="data-row__info">
           <span class="data-row__label">Embedding 模型</span>
           <span class="data-row__hint">选择后立即生效；自定义配置需点击「保存配置」</span>
