@@ -94,6 +94,8 @@ function onRegenerateChart(): void {
 const container = ref<HTMLElement | null>(null)
 const chart = ref<ECharts | null>(null)
 let resizeObserver: ResizeObserver | null = null
+/** 尺寸变化 resize 的 rAF 合并 id（避免 RO 回调同帧改布局触发 loop 警告）。 */
+let resizeRaf = 0
 
 /** 渲染失败提示（地图缺失/加载失败/init 或 setOption 异常），替代 ECharts 静默空白。 */
 const error = ref<string | null>(null)
@@ -274,12 +276,18 @@ watch(
       return
     }
     resizeObserver = new ResizeObserver(() => {
-      if (!container.value) return
-      if (!chart.value) {
-        if (parsed.value && container.value.clientWidth > 0) void renderChart()
-        return
-      }
-      chart.value.resize()
+      // 回调里直接 resize 画布会在同帧再改布局，Chromium 报 ResizeObserver loop 警告；
+      // 合并到下一帧执行，一帧最多一次。
+      if (resizeRaf) return
+      resizeRaf = requestAnimationFrame(() => {
+        resizeRaf = 0
+        if (!container.value) return
+        if (!chart.value) {
+          if (parsed.value && container.value.clientWidth > 0) void renderChart()
+          return
+        }
+        chart.value.resize()
+      })
     })
     resizeObserver.observe(el)
     if (parsed.value) void renderChart()
@@ -290,6 +298,8 @@ watch(
 onBeforeUnmount(() => {
   resizeObserver?.disconnect()
   resizeObserver = null
+  if (resizeRaf) cancelAnimationFrame(resizeRaf)
+  resizeRaf = 0
   disposeChart()
 })
 

@@ -2,6 +2,10 @@ import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import { mainClient } from '../utils/main-client'
 import type { FileChangeItem, RevertResult, UndoResult } from '@main/infra/file-history'
+import { aggregateSessionFiles, type SessionFileEntry } from '../components/chat/sessionFiles'
+
+/** 会话文件统计项（会话结束时的文件清单卡消费）。 */
+export type { SessionFileEntry }
 
 /**
  * 消息级「回退到此处」的目标：把 logId 及其后的改动整体退回，
@@ -114,12 +118,25 @@ export const useFileHistoryStore = defineStore('fileHistory', () => {
     return mainClient.fileHistory.undoSession(sessionId)
   }
 
+  /**
+   * 本会话按「文件」聚合的变更清单（会话文件统计卡的数据源）。
+   * 合并规则见 sessionFiles.ts 的 aggregateSessionFiles（纯函数、有单测）。
+   */
+  function listFiles(sessionId: string | null | undefined): SessionFileEntry[] {
+    if (!sessionId) return []
+    const m = bySession.value.get(sessionId)
+    if (!m) return []
+    return aggregateSessionFiles(m.values())
+  }
+
   return {
     bySession,
     applyChanges,
     ensureSessionLoaded,
     getItem,
     countLaterApplied,
+    listApplied,
+    listFiles,
     resolveRevertTarget,
     undo,
     revertTo,

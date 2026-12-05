@@ -26,6 +26,10 @@ export interface FileChangeItem {
   status: FileChangeStatus
   /** 是否可撤销（status === 'applied' 的便捷位）。 */
   undoable: boolean
+  /** 是否新建（写入前文件不存在）；会话文件统计据此区分「新建 / 修改」。 */
+  created: boolean
+  /** 落盘后的文件字节数（统计列表展示大小）。 */
+  bytes: number
   /** 不可撤销原因（skipped 记录原因；applied 为 null）。 */
   undoError: string | null
   createdAt: number
@@ -111,6 +115,8 @@ function toItem(row: FileChangeRow): FileChangeItem {
     path: row.path,
     status: row.status,
     undoable: row.status === 'applied',
+    created: row.beforeHash === null,
+    bytes: row.bytes,
     undoError: row.undoError,
     createdAt: row.createdAt
   }

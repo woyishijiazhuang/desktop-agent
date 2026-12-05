@@ -9,6 +9,7 @@ import ActivityGroup from './ActivityGroup.vue'
 import WaitingRow from './WaitingRow.vue'
 import SessionOutline from './SessionOutline.vue'
 import CompressDivider from './CompressDivider.vue'
+import SessionFilesCard from './SessionFilesCard.vue'
 import WelcomeView from './WelcomeView.vue'
 import { contentToProcessItems, type OutlineItem, type ProcessItem } from './processTypes'
 import { extractUserText } from '@renderer/utils/messageText'
@@ -466,12 +467,21 @@ function openSettleWindow(el: HTMLElement, anchor: { mid: number; offset: number
   }
 }
 
-/** 内容高度变化：跟随中滚底；沉降窗口内补回锚点行；否则仅同步 nearBottom（原生 overflow-anchor 已同帧补偿视口）。 */
-function onContentResize(): void {
+/**
+ * 内容高度变化的实际处理：跟随中滚底；沉降窗口内补回锚点行；
+ * 否则仅同步 nearBottom（原生 overflow-anchor 已同帧补偿视口）。
+ *
+ * 必须与 ResizeObserver 回调分开、经 rAF 调度：回调里直接写响应式状态会改变
+ * 内容层宽度（长出提问导航时 padding-right 44px）→ 高度再变 → 本帧通知无法交付，
+ * Chromium 报 "ResizeObserver loop completed with undelivered notifications"。
+ * 同帧合并成一帧一次，循环被切断。
+ */
+function applyContentResize(): void {
   const el = scrollRef.value
   if (!el) return
   // 溢出量超过约 1/6 屏才算「长会话」：提问导航只在需要定位时出现
-  scrollOverflows.value = el.scrollHeight - el.clientHeight > 160
+  const overflows = el.scrollHeight - el.clientHeight > 160
+  if (scrollOverflows.value !== overflows) scrollOverflows.value = overflows
   updateOutlineActive()
   if (stick) {
     el.scrollTop = el.scrollHeight
@@ -482,6 +492,16 @@ function onContentResize(): void {
     return
   }
   updateNearBottom(el)
+}
+
+/** 内容尺寸变化的 rAF 合并调度（RO 回调只置位，不碰 DOM 与状态）。 */
+let contentResizeRaf = 0
+function onContentResize(): void {
+  if (contentResizeRaf) return
+  contentResizeRaf = requestAnimationFrame(() => {
+    contentResizeRaf = 0
+    applyContentResize()
+  })
 }
 
 /**
@@ -714,6 +734,8 @@ onBeforeUnmount(() => {
   saveCurrentAnchor(props.sessionId)
   contentObserver?.disconnect()
   contentObserver = null
+  if (contentResizeRaf) cancelAnimationFrame(contentResizeRaf)
+  contentResizeRaf = 0
   settleAnchor = null
   detachScrollListener()
   sentinelObserver?.disconnect()
@@ -859,6 +881,9 @@ watch(
             </template>
             <!-- 生成中但 assistant 消息还没出现：给一行带计时的活动指示，别让消息区空着 -->
             <WaitingRow :active="showWaitingRow" :since="waitingSince" />
+            <!-- 会话收尾：本会话改动过的文件汇总（散落的工具行在此收敛成一份清单）。
+                 生成中不出现（文件还在变），文件为空时组件自身不渲染。 -->
+            <SessionFilesCard v-if="!isBusy && sessionId" :session-id="sessionId" />
           </div>
         </NScrollbar>
 
