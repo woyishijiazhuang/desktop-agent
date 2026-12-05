@@ -44,18 +44,30 @@ const rendererInput = {
   settings: resolve(process.cwd(), 'src/renderer/settings/index.html')
 }
 
+/**
+ * 构建时间（编译期常量，见 src/shared/build-info.ts）。
+ * 每次 build 求值一次，烧进产物，「设置 → 关于」显示它来区分同版本号的多次打包。
+ * 存 UTC ISO，展示时按用户本地时区换算（CI 机器是 UTC，直接存本地串会差 8 小时）。
+ */
+const define = {
+  __BUILD_TIME__: JSON.stringify(new Date().toISOString())
+}
+
 export default defineConfig({
   main: {
     resolve: { alias },
+    define,
     plugins: [copyPdfJsWorker()]
     // @earendil-works/pi-agent-core 和 pi-ai 是纯 ESM 包（exports 仅定义 import 条件，无 require
     // 条件），已放在 devDependencies，由 Rollup 打进主进程 bundle（ESM→CJS 转换），不会被
     // electron-vite externalize，也避免 electron-builder 把其 node_modules 拷贝塞进安装包。
   },
   preload: {
-    resolve: { alias }
+    resolve: { alias },
+    define
   },
   renderer: {
+    define,
     plugins: [
       vue(),
       // Naive UI 按需引入：N* 组件自动注册（useMessage/useDialog 等 API 仍手动 import）。

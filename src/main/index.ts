@@ -5,6 +5,7 @@ import { electronApp } from '@electron-toolkit/utils'
 // 「DOMMatrix is not defined」。mdize 惰性加载，此处先注入即可覆盖后续所有文档解析。
 import DOMMatrixPolyfill from '@thednp/dommatrix'
 import { performance } from 'node:perf_hooks'
+import { BUILD_TIME_ISO } from '@shared/build-info'
 import { ipcMainServices } from './services'
 import {
   getActiveWorkspaceWindow,
@@ -56,6 +57,8 @@ registerCustomSchemes()
 app.whenReady().then(async () => {
   log.info('应用启动', {
     version: app.getVersion(),
+    // 构建时间：同一版本号多次打包时，日志里能直接对上是哪个包
+    buildTime: BUILD_TIME_ISO,
     electron: process.versions.electron,
     node: process.versions.node,
     platform: `${process.platform}-${process.arch}`,

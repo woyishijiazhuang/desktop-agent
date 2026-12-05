@@ -1,9 +1,13 @@
 <script setup lang="ts">
 import { computed, onMounted } from 'vue'
 import { NButton, NCard, NProgress, NSwitch, NTag } from 'naive-ui'
+import { BUILD_TIME_ISO, formatBuildTime } from '@shared/build-info'
 import { useUpdateStore } from '@renderer/store/useUpdateStore'
 
 const update = useUpdateStore()
+
+/** 构建时间戳（编译期注入，见 src/shared/build-info.ts）：同版本号多次打包靠它分辨新旧。 */
+const buildTime = computed(() => formatBuildTime(BUILD_TIME_ISO))
 
 /**
  * 状态机阶段 → 中文文案（设置页展示）。
@@ -159,6 +163,7 @@ onMounted(() => {
                 >v{{ update.currentVersion }}</span
               >
             </p>
+            <p v-if="buildTime" class="about__build">构建于 {{ buildTime }}</p>
           </div>
         </div>
 
@@ -360,6 +365,15 @@ onMounted(() => {
   background: var(--bg-mute);
   font-size: 11px;
   color: var(--text-2);
+}
+/* 构建时间：同版本号多次打包时用来分辨新旧，字号压到最小，只做辅助信息 */
+.about__build {
+  margin: 3px 0 0;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+  user-select: text;
 }
 .about__section {
   display: flex;
