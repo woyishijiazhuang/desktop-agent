@@ -20,11 +20,18 @@ const FINGERPRINT_LEN = 60
 /** 语义级检测：同一指纹出现多少次判定为循环 */
 const SEMANTIC_THRESHOLD = 3
 
-/** 跨轮次检测：工具调用序列循环检测的回溯窗口（需容纳同序列连续 3 次，故按序列长×3 预留） */
+/** 跨轮次检测：调用序列循环检测的回溯窗口（按调用计，需容纳同序列连续 3 次） */
 const TOOL_CALL_WINDOW = 9
 
-/** 跨轮次检测：连续相同工具调用次数阈值（放宽：2~4 次连续多为逐项处理的正常调用，5 次起判） */
-const SAME_TOOL_REPEAT_THRESHOLD = 5
+/**
+ * 跨轮次检测：连续「同一工具 + 同一参数」的次数阈值。
+ * 只按工具名判定会把「连续跑 6 条不同命令」误伤成死循环——bash 是主力工具，
+ * 一个正常任务里连续十几次调用很常见，真正说明卡住的是**参数也一模一样**。
+ */
+const SAME_CALL_REPEAT_THRESHOLD = 5
+
+/** 跨轮次检测：同一调用在滑动窗口内的占比阈值（容忍少量其他调用穿插） */
+const SAME_CALL_RATIO = 0.75
 
 /** 跨轮次检测：连续 stopReason=length 的阈值 */
 const LENGTH_STOP_THRESHOLD = 3
@@ -44,6 +51,13 @@ export interface LoopDetectorResult {
   detected: boolean
   kind?: LoopDetectedKind
   message?: string
+}
+
+/** 单次工具调用的判重签名：名字 + 实质参数指纹，附带一句给人看的摘要。 */
+interface CallSignature {
+  name: string
+  fingerprint: string
+  brief: string
 }
 
 // ─── 工具 ────────────────────────────────────────────────
@@ -100,9 +114,70 @@ function detectSemanticRepeat(
   return { found: false }
 }
 
-/** 从 turn_end 的消息中提取工具调用名称序列 */
-function extractToolNames(message: AssistantMessage): string[] {
-  return message.content.filter((c): c is ToolCall => c.type === 'toolCall').map((tc) => tc.name)
+/** 从 turn_end 的消息中提取工具调用 */
+function extractToolCalls(message: AssistantMessage): ToolCall[] {
+  return message.content.filter((c): c is ToolCall => c.type === 'toolCall')
+}
+
+/**
+ * 说明性参数：由模型每次自由生成（同一操作也会写成不同的话），
+ * 与操作实质无关。若纳入指纹，同一个命令重复调用会被判成「每次都不一样」而漏检；
+ * 若反过来只看工具名，又会把不同命令误判成循环。两者都不对，所以这里只剔掉说明字段、
+ * 其余参数全部参与比较。
+ */
+const IGNORED_ARG_KEYS = new Set(['reason', 'description', 'explanation', 'why', 'comment', 'note'])
+
+/** 稳定序列化：对象键排序，避免同一语义的参数因键序不同得到两个指纹。 */
+function stableStringify(value: unknown): string {
+  if (value === null || typeof value !== 'object') return JSON.stringify(value) ?? 'null'
+  if (Array.isArray(value)) return `[${value.map(stableStringify).join(',')}]`
+  const obj = value as Record<string, unknown>
+  return `{${Object.keys(obj)
+    .sort()
+    .map((k) => `${JSON.stringify(k)}:${stableStringify(obj[k])}`)
+    .join(',')}}`
+}
+
+/** FNV-1a 32 位：只要稳定、短、无依赖，不需要密码学强度。 */
+function hashString(text: string): string {
+  let hash = 0x811c9dc5
+  for (let i = 0; i < text.length; i++) {
+    hash ^= text.charCodeAt(i)
+    hash = Math.imul(hash, 0x01000193) >>> 0
+  }
+  return hash.toString(36)
+}
+
+/** 压成单行并限长：用于事件文案，不参与判重。 */
+function clipSingleLine(text: string, max: number): string {
+  const oneLine = text.replace(/\s+/g, ' ').trim()
+  return oneLine.length > max ? `${oneLine.slice(0, max)}…` : oneLine
+}
+
+/** 生成判重签名：只有「工具名 + 实质参数」都相同才算同一次调用。 */
+function toCallSignature(call: ToolCall): CallSignature {
+  const args = (call.arguments ?? {}) as Record<string, unknown>
+  const meaningful: Record<string, unknown> = {}
+  for (const key of Object.keys(args).sort()) {
+    if (IGNORED_ARG_KEYS.has(key)) continue
+    const value = args[key]
+    if (value === undefined || value === null || value === '') continue
+    meaningful[key] = value
+  }
+  return {
+    name: call.name,
+    fingerprint: `${call.name}#${hashString(stableStringify(meaningful))}`,
+    brief: describeCall(call.name, meaningful)
+  }
+}
+
+/** 给人看的调用摘要：优先展示命令，其次展示路径/检索词，便于用户判断为什么被中止。 */
+function describeCall(name: string, args: Record<string, unknown>): string {
+  for (const key of ['command', 'path', 'file_path', 'pattern', 'query', 'url', 'name', 'prompt']) {
+    const value = args[key]
+    if (typeof value === 'string' && value.trim()) return `${name}: ${clipSingleLine(value, 60)}`
+  }
+  return name
 }
 
 // ─── LoopDetector 类 ─────────────────────────────────────
@@ -126,8 +201,10 @@ export class LoopDetector {
   private lastCheckedOutputLen = 0
 
   // ── 跨轮次检测状态 ──
-  private toolCallHistory: string[][] = []
-  private recentToolNames: string[] = []
+  /** 扁平化的工具调用指纹序列（跨轮拼接，多步序列循环检测用） */
+  private toolCallHistory: string[] = []
+  /** 最近若干次调用的签名（连续重复 / 频率异常检测用） */
+  private recentCalls: CallSignature[] = []
   private lengthStopCount = 0
 
   // ── 通用状态 ──
@@ -177,7 +254,7 @@ export class LoopDetector {
     this.lastCheckedLen = 0
     this.lastCheckedOutputLen = 0
     this.toolCallHistory = []
-    this.recentToolNames = []
+    this.recentCalls = []
     this.lengthStopCount = 0
     this.aborted = false
   }
@@ -294,76 +371,83 @@ export class LoopDetector {
   private handleTurnEnd(message: AssistantMessage): LoopDetectorResult {
     if (this.aborted || !message) return { detected: false }
 
-    const toolNames = extractToolNames(message)
+    const calls = extractToolCalls(message)
+    if (calls.length === 0) return { detected: false }
 
-    if (toolNames.length > 0) {
-      // 记录本轮工具调用
-      this.toolCallHistory.push(toolNames)
+    const signatures = calls.map(toCallSignature)
+    // 序列检测记录指纹而非名字：连续跑 6 条不同命令的 bash 不该被当成同一个序列。
+    // 按调用扁平拼接（跨轮），这样「每轮调两个工具、重复三轮」也能识别出来。
+    this.toolCallHistory.push(...signatures.map((s) => s.fingerprint))
 
-      // ── 同一工具频率异常检测（滑动窗口）──
-      this.recentToolNames.push(...toolNames)
-      if (this.recentToolNames.length > SAME_TOOL_REPEAT_THRESHOLD * 2) {
-        this.recentToolNames = this.recentToolNames.slice(-SAME_TOOL_REPEAT_THRESHOLD * 2)
+    // ── 同一调用连续重复检测（工具名 + 参数全同才算）──
+    this.recentCalls.push(...signatures)
+    const maxRecent = SAME_CALL_REPEAT_THRESHOLD * 2
+    if (this.recentCalls.length > maxRecent) {
+      this.recentCalls = this.recentCalls.slice(-maxRecent)
+    }
+
+    const tail = this.recentCalls.slice(-SAME_CALL_REPEAT_THRESHOLD)
+    if (
+      tail.length === SAME_CALL_REPEAT_THRESHOLD &&
+      tail.every((s) => s.fingerprint === tail[0].fingerprint)
+    ) {
+      log.warn('工具调用连续重复检测', { call: tail[0].brief, count: tail.length })
+      return this.trigger({
+        detected: true,
+        kind: 'same_tool_repeat',
+        message: `「${tail[0].brief}」已连续调用 ${tail.length} 次且参数完全相同，疑似死循环，已中止。`
+      })
+    }
+
+    // ── 同一调用频率异常（容忍少量其他调用穿插）──
+    if (this.recentCalls.length >= SAME_CALL_REPEAT_THRESHOLD) {
+      const counts = new Map<string, number>()
+      for (const call of this.recentCalls) {
+        counts.set(call.fingerprint, (counts.get(call.fingerprint) ?? 0) + 1)
       }
-      if (this.recentToolNames.length >= SAME_TOOL_REPEAT_THRESHOLD) {
-        const freq = new Map<string, number>()
-        for (const t of this.recentToolNames) {
-          freq.set(t, (freq.get(t) ?? 0) + 1)
+      const windowSize = this.recentCalls.length
+      const required = Math.max(SAME_CALL_REPEAT_THRESHOLD, Math.ceil(windowSize * SAME_CALL_RATIO))
+      for (const call of this.recentCalls) {
+        const count = counts.get(call.fingerprint) ?? 0
+        if (count < required) continue
+        log.warn('工具调用频率异常检测', { call: call.brief, count, windowSize })
+        return this.trigger({
+          detected: true,
+          kind: 'same_tool_repeat',
+          message: `最近 ${windowSize} 次调用中有 ${count} 次是「${call.brief}」，参数完全相同，疑似死循环，已中止。`
+        })
+      }
+    }
+
+    // ── 工具调用序列循环检测（多步序列须连续出现 3 次才判定）──
+    // 单步（len=1）的重复由上面的连续/占比检测负责；此处只处理多步模式
+    // （如 A→B→A→B…）。同序列仅出现 2 次多为正常推进，不算循环。
+    // 比较单元是「工具+参数」指纹，因此 A(read x)→B(read y) 交替推进不会被误判。
+    if (this.toolCallHistory.length >= 3) {
+      const recent = this.toolCallHistory.slice(-TOOL_CALL_WINDOW)
+      for (let len = 2; len <= Math.floor(recent.length / 3); len++) {
+        const b1 = recent.slice(-len * 3, -len * 2)
+        const b2 = recent.slice(-len * 2, -len)
+        const b3 = recent.slice(-len)
+        if (
+          b1.length === len &&
+          JSON.stringify(b1) === JSON.stringify(b2) &&
+          JSON.stringify(b2) === JSON.stringify(b3)
+        ) {
+          const names = b3.map((fp) => fp.slice(0, fp.lastIndexOf('#')))
+          log.warn('工具调用序列循环检测', { sequenceLength: len, sequence: names.join('→') })
+          return this.trigger({
+            detected: true,
+            kind: 'tool_call_loop',
+            message: `工具调用序列 [${names.join('→')}] 已连续出现 3 次且参数相同，疑似循环，已中止。`
+          })
         }
-        for (const [tool, count] of freq) {
-          // 严格连续：全为同一工具
-          if (count >= SAME_TOOL_REPEAT_THRESHOLD) {
-            const tail = this.recentToolNames.slice(-SAME_TOOL_REPEAT_THRESHOLD)
-            if (tail.every((t) => t === tool)) {
-              log.warn('工具连续重复调用检测', { tool, count: tail.length })
-              return this.trigger({
-                detected: true,
-                kind: 'same_tool_repeat',
-                message: `工具 "${tool}" 已连续调用 ${tail.length} 次，疑似死循环，已中止。`
-              })
-            }
-            // 频率异常：同一工具占比超过 75%（容忍少量其他工具穿插）
-            if (count >= Math.ceil(this.recentToolNames.length * 0.75)) {
-              log.warn('工具频率异常检测', { tool, count, windowSize: this.recentToolNames.length })
-              return this.trigger({
-                detected: true,
-                kind: 'same_tool_repeat',
-                message: `工具 "${tool}" 在最近 ${this.recentToolNames.length} 次调用中出现 ${count} 次，疑似死循环，已中止。`
-              })
-            }
-          }
-        }
       }
+    }
 
-      // ── 工具调用序列循环检测（多步序列须连续出现 3 次才判定）──
-      // 单步（len=1）的重复由 same_tool_repeat（阈值 5）负责，避免把同一工具的
-      // 连续正常查询（如多次 read_file/grep/mcp_tools）误判为循环；此处只处理多步
-      // 模式（如 A→B→A→B…）。同序列仅出现 2 次多为正常推进，不算循环。
-      if (this.toolCallHistory.length >= 3) {
-        const recent = this.toolCallHistory.slice(-TOOL_CALL_WINDOW)
-        for (let len = 2; len <= Math.floor(recent.length / 3); len++) {
-          const b1 = recent.slice(-len * 3, -len * 2)
-          const b2 = recent.slice(-len * 2, -len)
-          const b3 = recent.slice(-len)
-          if (
-            b1.length === len &&
-            JSON.stringify(b1) === JSON.stringify(b2) &&
-            JSON.stringify(b2) === JSON.stringify(b3)
-          ) {
-            log.warn('工具调用序列循环检测', { sequenceLength: len, toolNames: b3[0] })
-            return this.trigger({
-              detected: true,
-              kind: 'tool_call_loop',
-              message: `工具调用序列 [${b3.map((s) => s.join('→')).join(', ')}] 已连续出现 3 次，疑似循环，已中止。`
-            })
-          }
-        }
-      }
-
-      // 限制历史长度
-      if (this.toolCallHistory.length > TOOL_CALL_WINDOW * 2) {
-        this.toolCallHistory = this.toolCallHistory.slice(-TOOL_CALL_WINDOW * 2)
-      }
+    // 限制历史长度
+    if (this.toolCallHistory.length > TOOL_CALL_WINDOW * 2) {
+      this.toolCallHistory = this.toolCallHistory.slice(-TOOL_CALL_WINDOW * 2)
     }
 
     return { detected: false }
