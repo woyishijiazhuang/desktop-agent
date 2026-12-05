@@ -1,7 +1,10 @@
 name: Release
 
-# 打 tag 即发版：用仓库内置 GITHUB_TOKEN 创建 Release，不需要本地 token 或 gh 登录。
-# 说明优先取 .github/release-notes/<tag>.md；没有该文件时退回 GitHub 自动生成。
+# 打 tag 即发版，一个 workflow 干两件事：
+#   1. release：用内置 GITHUB_TOKEN 建 Release，说明取 .github/release-notes/<tag>.md
+#   2. build：在真实平台上打包，产物由 electron-builder 的 github publisher 直接上传
+# 不用 ubuntu 交叉打包：Windows 安装器（NSIS）与 macOS dmg 都依赖平台工具，
+# 各用原生 runner 才和本地 `pnpm build:win` / `build:mac` 结果一致。
 # checkout 取全历史，否则自动说明找不到上一个 tag 作基线。
 on:
   push:
@@ -57,3 +60,45 @@ jobs:
               --generate-notes \
               --verify-tag
           fi
+
+  build:
+    name: 安装包（${{ matrix.name }}）
+    needs: release
+    # 一个平台挂了另一个仍把产物传上去
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows x64
+            os: windows-latest
+            args: --win --x64
+          - name: macOS arm64
+            os: macos-latest
+            args: --mac --arm64
+    runs-on: ${{ matrix.os }}
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+
+      # 版本唯一来源是 package.json 的 packageManager，这里不写 version
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: 安装依赖
+        run: pnpm install --frozen-lockfile
+
+      # 直接跑 electron-vite build：lint / typecheck / test 已由 CI workflow 在 main 上守住，
+      # 发版这里只负责产出可打包的 out/
+      - name: 构建
+        run: pnpm exec electron-vite build
+
+      # --publish always 交给 electron-builder 的 github publisher：
+      # 按 package.json 版本找到 v1.3.0 这个 Release，上传安装包与 latest*.yml / blockmap，
+      # 应用内 electron-updater 就靠这些元数据判断更新
+      - name: 打包并上传到 Release
+        run: pnpm exec electron-builder ${{ matrix.args }} --publish always
