@@ -8,7 +8,7 @@
  * 与普通目录的区别是它同时承担「滚动位置指示」：收起态是一条极窄的竖向轨道 + 滑块，
  * 展开态才是问题清单。这样可以常驻而不遮挡正文。
  */
-import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { NIcon } from 'naive-ui'
 import { ChevronBackOutline, ListOutline } from '@vicons/ionicons5'
 import type { OutlineItem } from './processTypes'
@@ -34,6 +34,52 @@ function toggleCollapsed(): void {
 }
 
 const listEl = ref<HTMLElement | null>(null)
+const rootEl = ref<HTMLElement | null>(null)
+/** 刻度列右侧到窗口边缘还剩多少空白：决定「离开正文多远」和「面板朝哪边展开」。 */
+const room = ref(0)
+
+function measureRoom(): void {
+  // 宿主 = 消息滚动区外层（position: relative 的那一层）
+  const host = rootEl.value?.parentElement
+  if (!host) return
+  // 右侧可延伸到的边界：预览面板打开时不能钻进它下面，否则 x 坐标会把面板宽度也算成「空白」
+  const preview = document.querySelector<HTMLElement>('.preview')
+  const edge = preview ? preview.getBoundingClientRect().left : window.innerWidth
+  room.value = Math.max(0, edge - host.getBoundingClientRect().right)
+}
+
+/** RO / resize 里只调度、不当场读写布局：宿主高度随消息增长频繁变化，
+ *  在回调里直接 setState 会触发 "ResizeObserver loop completed with undelivered notifications"。 */
+let measureRaf = 0
+function scheduleMeasure(): void {
+  if (measureRaf) return
+  measureRaf = requestAnimationFrame(() => {
+    measureRaf = 0
+    measureRoom()
+  })
+}
+
+/**
+ * 外移距离：正文列宽 992 且居中，窗口一宽两侧就全是空白。
+ * 原来刻度贴死在滚动区右边缘，实际压在正文右边界上（2560 窗口下左侧还比文字靠左 10px）。
+ * 右侧够宽就把刻度往空白带里挪，和正文留出呼吸；窗口窄时退回 22px——滚动区本身右内边距
+ * 只有 16px，再贴 8px 会直接压在正文右边界上（窄窗口下实测左缘比文字还靠左 10px）。
+ */
+const offset = computed(() => (room.value >= 240 ? 64 : room.value >= 96 ? 40 : 22))
+/** 空白足够时面板向右展开：整块落在空白带里，不盖住正文。 */
+const panelRight = computed(() => room.value >= 268)
+
+let observer: ResizeObserver | null = null
+onMounted(() => {
+  measureRoom()
+  const host = rootEl.value?.parentElement
+  if (host) {
+    observer = new ResizeObserver(scheduleMeasure)
+    observer.observe(host)
+  }
+  window.addEventListener('resize', scheduleMeasure)
+})
+
 /** 当前项随阅读位置移动时把列表滚到可见处（不抢焦点、只滚最近距离）。 */
 watch(
   () => props.activeMid,
@@ -54,13 +100,22 @@ function onJump(mid: number): void {
 
 onBeforeUnmount(() => {
   hovering.value = false
+  observer?.disconnect()
+  window.removeEventListener('resize', scheduleMeasure)
+  if (measureRaf) cancelAnimationFrame(measureRaf)
 })
 </script>
 
 <template>
   <div
+    ref="rootEl"
     class="outline"
-    :class="{ 'outline--collapsed': collapsed, 'outline--preview': collapsed && hovering }"
+    :class="{
+      'outline--collapsed': collapsed,
+      'outline--preview': collapsed && hovering,
+      'outline--panel-right': panelRight
+    }"
+    :style="{ right: `${8 - offset}px` }"
     @mouseenter="hovering = true"
     @mouseleave="hovering = false"
   >
@@ -125,21 +180,31 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-/* 浮层挂在消息滚动区外层（position: relative）内，垂直居中贴右边缘。
-   右侧留 8px：让出 NScrollbar 的滚动条轨道（贴在最右 4px），窄条不压在上面 */
+/* 浮层挂在消息滚动区外层（position: relative）内，垂直居中。
+   宽度固定为刻度列（18px），面板绝对定位——展开/收起时刻度位置一动不动。
+   right 由内联样式给出：右侧有空白就往空白带里挪（见 offset），窗口窄时退回贴边 8px。 */
 .outline {
   position: absolute;
   right: 8px;
   top: 50%;
   transform: translateY(-50%);
   z-index: 6;
+  width: 18px;
   display: flex;
   align-items: center;
   justify-content: flex-end;
+  /* 面板滑入方向：默认向左展开，有右侧空间时改向右（-1） */
+  --outline-in: 8px;
+}
+.outline--panel-right {
+  --outline-in: -8px;
 }
 
 /* ===== 展开态：窄卡片，毛玻璃底，不阻断正文阅读 ===== */
 .outline__panel {
+  position: absolute;
+  right: 0;
+  top: 50%;
   width: 184px;
   max-height: min(56vh, 420px);
   display: flex;
@@ -151,22 +216,21 @@ onBeforeUnmount(() => {
   backdrop-filter: blur(18px) saturate(1.1);
   box-shadow: 0 10px 28px rgba(0, 0, 0, 0.07);
   overflow: hidden;
+  transform: translate(0, -50%);
   transition:
     opacity 0.16s ease,
     transform 0.16s ease;
 }
-.outline--collapsed .outline__panel {
-  position: absolute;
-  right: 22px;
-  top: 50%;
-  opacity: 0;
-  transform: translate(8px, -50%);
-  pointer-events: none;
+/* 右侧空白够：从刻度右侧展开，整块落在空白带里，不遮正文 */
+.outline--panel-right .outline__panel {
+  right: auto;
+  left: 26px;
 }
-.outline--collapsed.outline--preview .outline__panel {
-  opacity: 1;
-  transform: translate(0, -50%);
-  pointer-events: auto;
+/* 收起态：面板藏起来（留 DOM 供悬停淡入），悬停时从刻度一侧滑出 */
+.outline--collapsed:not(.outline--preview) .outline__panel {
+  opacity: 0;
+  pointer-events: none;
+  transform: translate(var(--outline-in), -50%);
 }
 
 .outline__head {
@@ -218,7 +282,6 @@ onBeforeUnmount(() => {
   padding: 4px;
   overflow-y: auto;
   overscroll-behavior: contain;
-  scrollbar-width: thin;
 }
 .outline__item {
   display: flex;
@@ -280,11 +343,6 @@ onBeforeUnmount(() => {
   cursor: pointer;
   display: flex;
   justify-content: center;
-  /* 悬停给一层极淡的底，说明「这里可以点/可以悬停」——纯刻度在深色主题下太容易被当成渲染噪点 */
-  transition: background 0.15s ease;
-}
-.outline__strip:hover {
-  background: color-mix(in srgb, var(--text-3) 9%, transparent);
 }
 .outline__strip-rail {
   display: flex;

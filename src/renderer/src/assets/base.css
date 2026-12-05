@@ -55,8 +55,8 @@
   /* 滚动条：静止时几乎隐形的 overlay（4px 细条、无轨道底色），悬停/拖拽才加深
    * （对齐 DeepSeek / ChatGPT 网页端观感；与 useNaiveTheme 的 Scrollbar overrides 同源） */
   --scrollbar-size: 4px;
-  --scrollbar-thumb: rgba(24, 24, 27, 0.16);
-  --scrollbar-thumb-hover: rgba(24, 24, 27, 0.38);
+  --scrollbar-thumb: rgba(24, 24, 27, 0.18);
+  --scrollbar-thumb-hover: rgba(24, 24, 27, 0.34);
 
   /* 兼容旧引用（main.css body 仍用 --color-background / --color-text） */
   --color-background: var(--bg);
@@ -108,8 +108,8 @@
   --avatar-bg: #27272a;
   --avatar-fg: #a1a1aa;
 
-  --scrollbar-thumb: rgba(244, 244, 245, 0.16);
-  --scrollbar-thumb-hover: rgba(244, 244, 245, 0.36);
+  --scrollbar-thumb: rgba(244, 244, 245, 0.18);
+  --scrollbar-thumb-hover: rgba(244, 244, 245, 0.34);
 }
 
 *,
@@ -163,14 +163,12 @@ body {
 /*
  * 全局滚动条归一化（兜底）。
  * 主滚动容器用 Naive UI 的 NScrollbar（overlay、悬停浮现）；此处的原生规则只服务
- * 组件内部残留的滚动区（代码块 <pre>、折叠区、下拉列表、textarea），
- * 统一成同尺寸、同色、无轨道底色的细条，避免 Windows 下出现系统灰粗条。
+ * 组件内部残留的滚动区（代码块 <pre>、折叠区、下拉列表、textarea）。
+ *
+ * 注意：这里**不能**再写 `scrollbar-width` / `scrollbar-color`。
+ * Chromium 121+ 一旦见到 scrollbar-width，会整组忽略 `::-webkit-scrollbar` 规则，
+ * 直接回退到系统默认滚动条（macOS 上就是那条又粗又浅的系统灰条）。
  */
-* {
-  scrollbar-width: thin;
-  scrollbar-color: var(--scrollbar-thumb) transparent;
-}
-
 *::-webkit-scrollbar {
   width: var(--scrollbar-size);
   height: var(--scrollbar-size);
