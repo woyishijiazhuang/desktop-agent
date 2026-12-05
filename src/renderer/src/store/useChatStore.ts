@@ -14,7 +14,7 @@ import type {
   ComposerAttachment,
   ComposerSkill
 } from '../service/chat-events'
-import type { ModelKey, ThinkingLevel } from '@main/agent/types'
+import type { ModelKey, ThinkingLevel, ToolAutoReviewNotice } from '@main/agent/types'
 import { formatModelKey, isThinkingLevel, parseModelKey } from '@shared/app-config'
 import type { SessionPermissionMode } from '@shared/permission-mode'
 import type { Message as DbMessage } from '@main/database'
@@ -722,6 +722,19 @@ export const useChatStore = defineStore('chat', () => {
     state.toolStatus[toolCallId] = status
   }
 
+  /**
+   * AI 辅助审核放行的留痕：把理由挂到工具卡状态上（merge 而非覆盖）。
+   * AI 审核发生在 tool_execution_start 之前，这里通常还没有状态对象，先建一个 running；
+   * 随后到达的 tool_execution_start 会整体覆盖，所以 applyChatEvent 侧保留 reviewed。
+   */
+  function markToolReviewed(notice: ToolAutoReviewNotice): void {
+    const state = ensureState(notice.sessionId)
+    const prev = state.toolStatus[notice.toolCallId]
+    state.toolStatus[notice.toolCallId] = prev
+      ? { ...prev, reviewed: notice.reason }
+      : { status: 'running', toolName: notice.toolName, reviewed: notice.reason }
+  }
+
   return {
     currentSessionId,
     // 视图代理
@@ -769,6 +782,7 @@ export const useChatStore = defineStore('chat', () => {
     recallLastMessage,
     forkFromMessage,
     applyEvent,
-    setToolStatus
+    setToolStatus,
+    markToolReviewed
   }
 })

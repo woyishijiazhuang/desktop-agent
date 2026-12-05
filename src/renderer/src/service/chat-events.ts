@@ -21,6 +21,11 @@ export interface ToolStatus {
    * 仅按字节计量的工具（下载）携带；total 为 0（无 Content-Length）时卡片退化为不确定光带。
    */
   progress?: { downloaded: number; total: number }
+  /**
+   * AI 辅助审核已放行的理由（仅 review 档、且该次调用被审核器判为低风险时存在）。
+   * 卡片据此显示「AI 审核」标记，展开可看理由；不存在表示没经过 AI 审核或转人工。
+   */
+  reviewed?: string
   /** 开始执行的时间戳（事件到达时刻）：卡片/工作摘要据此显示「已经跑了多久」。 */
   startedAt?: number
   /** 结束时间戳：与 startedAt 一起算出单步耗时（历史消息由 DB 推导，无此字段）。 */
@@ -176,16 +181,20 @@ export function applyChatEvent(state: SessionChatState, event: AgentEvent, error
       }
       break
     }
-    case 'tool_execution_start':
+    case 'tool_execution_start': {
       // key 级赋值（不整体替换 toolStatus 对象）：Vue 按 key 追踪依赖，
       // 仅使用该 toolCallId 的卡片重渲染，而非整列表一起刷新。
       // startedAt 用于「已运行 Ns」计时与单步耗时（pending 阶段被覆盖时由 respondPermission 补齐）。
+      // AI 审核可能先于本事件到达（main 在 beforeToolCall 内推送）：保留留痕，别被覆盖掉
+      const reviewed = state.toolStatus[event.toolCallId]?.reviewed
       state.toolStatus[event.toolCallId] = {
         status: 'running',
         toolName: event.toolName,
-        startedAt: Date.now()
+        startedAt: Date.now(),
+        ...(reviewed ? { reviewed } : {})
       }
       break
+    }
     case 'tool_execution_update': {
       // 流式输出快照（替换语义，bash 每次推完整累计文本）：写入 stream 供卡片执行中实时展示。
       // 仅在 running/pending 期间接收；结束后由 tool_execution_end + toolResult 终态接管。
@@ -210,7 +219,9 @@ export function applyChatEvent(state: SessionChatState, event: AgentEvent, error
         toolName: event.toolName,
         result: event.result,
         startedAt: cur?.startedAt,
-        endedAt: Date.now()
+        endedAt: Date.now(),
+        // 终态仍要保留「这次是 AI 审核放行的」，否则卡片收起后看不出差别
+        ...(cur?.reviewed ? { reviewed: cur.reviewed } : {})
       }
       break
     }

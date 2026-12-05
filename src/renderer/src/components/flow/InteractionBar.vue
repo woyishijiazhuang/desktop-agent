@@ -246,6 +246,15 @@ const remainingSec = computed<number | null>(() => {
           </span>
         </div>
 
+        <!-- AI 辅助审核：判 ask 时把理由带到卡片上，用户不用猜「AI 为什么不敢放」 -->
+        <p
+          v-if="permissionCurrent?.reviewNote"
+          class="interaction-panel__reason interaction-panel__review"
+        >
+          <span class="interaction-panel__label">AI 审核意见</span>
+          {{ permissionCurrent.reviewNote }}
+        </p>
+
         <div class="interaction-panel__actions">
           <template v-if="queueLen === 1">
             <NButton size="small" type="success" @click="respondPermission(true)">允许</NButton>
@@ -571,6 +580,16 @@ const remainingSec = computed<number | null>(() => {
   font-size: 12px;
   line-height: 1.6;
   color: var(--text-2);
+}
+/* AI 审核意见：与「拒绝理由」同档的灰字说明，不参与操作按钮的主次 */
+.interaction-panel__review {
+  display: flex;
+  gap: 6px;
+  align-items: baseline;
+  padding: 6px 8px;
+  border-left: 2px solid var(--border-soft);
+  background: var(--bg-soft);
+  border-radius: 0 4px 4px 0;
 }
 .interaction-panel__notice {
   display: flex;

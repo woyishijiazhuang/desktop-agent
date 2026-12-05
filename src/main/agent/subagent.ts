@@ -13,6 +13,7 @@ import { extractMessageText } from '@shared/message-text'
 import { db } from '../database'
 import { resolveAssistantCost } from './model'
 import { evaluateReadonlyBash, createBeforeToolCallHook } from './runtime/permission'
+import { createToolReviewer } from './runtime/ai-review'
 import { blockFromOutcome, toolOutcomes } from './runtime/tool-outcome'
 import { createLogger } from '../utils/log'
 
@@ -175,9 +176,16 @@ export async function runSubagent(
     streamFn: host.streamFn,
     getApiKey: host.getApiKey,
     toolExecution: 'sequential',
-    // plan 子代理只读钩子；general 子代理复用主会话权限确认（危险工具仍弹用户确认）
+    // plan 子代理只读钩子；general 子代理复用主会话权限确认（危险工具仍弹用户确认）。
+    // review 档同样生效，但意图用子任务描述（主会话最近一条消息对子任务是错位的）。
     beforeToolCall:
-      params.type === 'plan' ? planReadonlyHook : createBeforeToolCallHook(params.sessionId),
+      params.type === 'plan'
+        ? planReadonlyHook
+        : createBeforeToolCallHook(
+            params.sessionId,
+            undefined,
+            createToolReviewer(params.sessionId, () => host.model, params.prompt)
+          ),
     // 独立 session 标识：provider 侧缓存键与主会话区分
     sessionId: `${params.sessionId}:sub:${params.type}:${randomUUID().slice(0, 8)}`
   })

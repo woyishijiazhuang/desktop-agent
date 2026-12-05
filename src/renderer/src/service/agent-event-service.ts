@@ -7,7 +7,12 @@ import { useSessionStore } from '../store/useSessionStore'
 import { useBackgroundStore } from '../store/useBackgroundStore'
 import { useFileHistoryStore } from '../store/useFileHistoryStore'
 import type { Session } from '@main/services/db-service'
-import type { AgentEventPayload, InteractionRequest, PlanProgress } from '@main/agent/types'
+import type {
+  AgentEventPayload,
+  InteractionRequest,
+  PlanProgress,
+  ToolAutoReviewNotice
+} from '@main/agent/types'
 import type { BackgroundSessionInfo } from '@main/agent/runtime/bash-session'
 import type { FileChangesPayload } from '@main/infra/file-history'
 
@@ -142,6 +147,15 @@ export class AgentEventService extends IpcService {
         toolName: req.toolName
       })
     }
+  }
+
+  /**
+   * AI 辅助审核自动放行的留痕（review 档，未产生交互请求）。
+   * 给对应工具卡片挂「AI 审核」标记与理由 —— 自动放行也必须是可见的，
+   * 否则用户无法知道某条命令为什么没问就执行了。
+   */
+  onToolAutoReviewed(notice: ToolAutoReviewNotice): void {
+    useChatStore().markToolReviewed(notice)
   }
 
   /** 计划执行进度推送（report_step 更新后推送）：PlanProgressBar 据此展示当前步骤。 */

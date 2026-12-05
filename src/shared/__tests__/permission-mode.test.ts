@@ -29,10 +29,15 @@ describe('permission-mode', () => {
   it('只认枚举内的值（防止 IPC 传入任意字符串）', () => {
     expect(isSessionPermissionMode('readonly')).toBe(true)
     expect(isSessionPermissionMode('ask')).toBe(true)
+    expect(isSessionPermissionMode('review')).toBe(true)
     expect(isSessionPermissionMode('auto')).toBe(true)
     expect(isSessionPermissionMode('full')).toBe(false)
     expect(isSessionPermissionMode(undefined)).toBe(false)
     expect(isSessionPermissionMode(1)).toBe(false)
+  })
+
+  it('档位按「保守 → 放开」排列，AI 审核夹在每次确认与免确认之间', () => {
+    expect([...SESSION_PERMISSION_MODES]).toEqual(['readonly', 'ask', 'review', 'auto'])
   })
 
   it('label / hint 对未知值回落到默认档位而不是空串', () => {

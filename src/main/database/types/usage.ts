@@ -1,8 +1,8 @@
 /** 用量统计时间范围：近 N 天；null = 全部历史。 */
 export type UsageRangeDays = 7 | 30 | null
 
-/** LLM 调用用途（usage_logs.kind）：对话 / 标题生成 / 压缩摘要 / 欢迎页建议生成。 */
-export type UsageKind = 'chat' | 'title' | 'compress' | 'welcome'
+/** LLM 调用用途（usage_logs.kind）：对话 / 标题生成 / 压缩摘要 / 欢迎页建议 / AI 辅助审核。 */
+export type UsageKind = 'chat' | 'title' | 'compress' | 'welcome' | 'review'
 
 /** 单次 LLM 调用用量记录（写入 usage_logs，用量统计的唯一数据源）。 */
 export interface RecordUsageParams {

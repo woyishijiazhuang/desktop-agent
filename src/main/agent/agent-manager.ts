@@ -8,6 +8,7 @@ import { buildTools } from './tools'
 import { resolveShell } from './runtime/bash-session'
 import { getDecryptedApiKey, ensureAllModelConfigsRegistered, resolveAssistantCost } from './model'
 import { createBeforeToolCallHook } from './runtime/permission'
+import { createToolReviewer } from './runtime/ai-review'
 import { clearPlanMode, isPlanMode, finalizePlanProgress } from './runtime/plan-mode'
 import { clearSessionInteractions } from './runtime/interaction'
 import {
@@ -567,7 +568,12 @@ export class AgentManager {
         }
       },
       toolExecution: 'parallel',
-      beforeToolCall: createBeforeToolCallHook(sessionId, () => this.voiceRuns.has(sessionId)),
+      beforeToolCall: createBeforeToolCallHook(
+        sessionId,
+        () => this.voiceRuns.has(sessionId),
+        // 「AI 辅助审核」档的审核器：模型与工作区在每次调用时现取（切模型无需重建 Agent）
+        createToolReviewer(sessionId, () => this.resolveAuxModel(sessionId))
+      ),
       transformContext: async (messages) => {
         // 动态上下文注入（不修改 systemPrompt，不失效 LLM 前缀缓存）：
         // 1) 压缩摘要前置为 role=user 标记块——它是「历史改写」：摘要文本在两次压缩间恒定，

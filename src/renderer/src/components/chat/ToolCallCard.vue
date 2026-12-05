@@ -445,6 +445,15 @@ function onCopyResult(): void {
             预览
           </NButton>
           <span v-if="elapsedText" class="tool-card__elapsed">{{ elapsedText }}</span>
+          <!-- AI 辅助审核放行：没弹卡也要让用户看见这次是 AI 判的（理由在 title，
+               鼠标悬停即可核对；不放就整整齐齐地省掉这一格，避免默认态抢注意力） -->
+          <span
+            v-if="props.status?.reviewed"
+            class="tool-card__review"
+            :title="`AI 审核放行：${props.status.reviewed}`"
+          >
+            AI 审核
+          </span>
           <NTag :type="statusType" size="tiny" round>{{ statusLabel }}</NTag>
           <NIcon v-if="canExpand" class="tool-card__chevron" :size="14" title="展开/收起详情">
             <ChevronUpOutline v-if="expanded" />
@@ -818,6 +827,18 @@ function onCopyResult(): void {
   font-size: 12px;
   line-height: 1.4;
   color: var(--text-3);
+}
+/* AI 审核放行标记：与「已撤销」同档的弱提示，仅描边不填色 —— 它说明的是「为什么没问你」，
+   不是一个需要用户处理的状态。 */
+.tool-card__review {
+  flex-shrink: 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text-3);
+  border: 1px dashed var(--border-soft);
+  border-radius: 4px;
+  padding: 0 4px;
+  cursor: help;
 }
 .tool-card__chevron {
   color: var(--text-3);

@@ -78,6 +78,11 @@ export interface ToolPermissionRequest {
   /** 是否命中破坏性命令模式（deny）：为 true 时 UI 只给「允许/拒绝」，不给会话/总是放行。 */
   denyHit: boolean
   /**
+   * AI 辅助审核给出的「需要人工确认」的理由（≤40 字）。
+   * 仅 review 档且 AI 判 ask 时携带；ask 档 / auto 档 / AI 放行的请求没有该字段。
+   */
+  reviewNote?: string
+  /**
    * 超时截止时间（epoch ms）：到点 main 侧自动拒绝；0 = 一直等待（不超时）。
    * renderer 据此在交互条上显示倒计时，并同步清理本地队列。
    */
@@ -113,6 +118,23 @@ export interface SandboxEscalationRequest {
    * renderer 据此显示倒计时并同步清理本地队列。
    */
   expiresAt: number
+}
+
+/**
+ * AI 辅助审核「自动放行」的留痕事件。
+ * main 在 review 档下由审核器判 allow 时推送（不产生交互请求，用户无需操作），
+ * renderer 收到后给对应工具卡片挂一个「AI 审核」标记，理由可在卡片上查看。
+ * 与 ToolPermissionRequest.reviewNote 的区别：那个是「AI 建议你来确认」，这个是「AI 已放行」。
+ */
+export interface ToolAutoReviewNotice {
+  sessionId: string
+  /** 对应 assistant 消息流中 toolCall 块的 id。 */
+  toolCallId: string
+  toolName: string
+  /** 被放行操作的摘要（命令原文 / 路径）。 */
+  summary: string
+  /** 放行理由（≤40 字）。 */
+  reason: string
 }
 
 /**

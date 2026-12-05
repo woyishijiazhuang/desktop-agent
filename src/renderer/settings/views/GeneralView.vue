@@ -382,7 +382,7 @@ onMounted(async () => {
           <span class="data-row__label">跳过工具确认</span>
           <span class="data-row__hint">
             AI 执行写文件、命令等危险操作时不再逐次确认；破坏性命令（如 rm
-            -rf、强制推送）始终需要人工确认
+            -rf、强制推送）始终需要人工确认。开启后「AI 辅助审核」档也会直接放行，不再调用审核模型
           </span>
         </div>
         <NSwitch

@@ -11,6 +11,7 @@ import {
   getSessionPermissionMode,
   readonlyBlocksTool
 } from './session-permission'
+import { clearSessionAutoReviews, type ToolReviewer } from './ai-review'
 import {
   getSessionWriteBoundary,
   isPathWithinAny,
@@ -59,6 +60,12 @@ const log = createLogger('permission')
  * install_skill：从外部平台下载并落盘不可信代码，恒 ask（仅本次，无会话/总是放行）。
  * mcp_call：第三方 MCP 工具调用，ask（支持本会话放行，无持久白名单）。
  * app_settings：修改本应用设置，恒 ask(hardAsk)（配置类工具永不自动批准，防注入）。
+ *
+ * 「AI 辅助审核」档（review）只在**本来要弹卡的 ask(soft)** 上生效：
+ * 排在 run 自动放行之后、人工确认之前 —— 前者是用户已经明确授权（计划批准 / 定时 / 免确认），
+ * 不需要再让 AI 复核。AI 判 allow 只放行本次调用（不写白名单、不扩可写根），
+ * 判 ask / 超时 / 失败则照常弹卡，并把 AI 的理由带进请求（reviewNote）供用户参考。
+ * hardAsk 不进入审核：破坏性命令与改设置必须人看，AI 说安全也不放行。
  *
  * 失败语义：所有拒绝都走 tool-outcome 的**分类结局文本**，不再返回泛化的一句话 ——
  * 「用户拒绝」「超时」「中断」「计划模式」「沙箱越界」必须能被模型区分，
@@ -501,7 +508,9 @@ export function resolveSandboxEscalation(
  */
 export function createBeforeToolCallHook(
   sessionId: string,
-  isVoiceAutoApprove?: () => boolean
+  isVoiceAutoApprove?: () => boolean,
+  /** 「AI 辅助审核」入口（reviewer 为 undefined 时该档等价于「每次确认」）。 */
+  reviewer?: ToolReviewer
 ): (ctx: BeforeToolCallContext, signal?: AbortSignal) => Promise<BeforeToolCallResult | undefined> {
   return async (ctx, signal) => {
     const { toolCall } = ctx
@@ -576,6 +585,35 @@ export function createBeforeToolCallHook(
     // 破坏性命令（hardAsk）不可被 run 自动放行 / 会话放行覆盖，始终强制人工确认。
     if (!decision.hardAsk && isRunAutoAllowed(sessionId, isVoiceAutoApprove)) return undefined
 
+    // AI 辅助审核：只处理「本来就要弹卡」的 soft ask。放行只对本次调用有效，
+    // 不写任何放行规则；不明确 / 失败 / 超时都保持弹卡，把 AI 理由带给用户参考。
+    let reviewNote: string | undefined
+    if (!decision.hardAsk && reviewer && getSessionPermissionMode(sessionId) === 'review') {
+      const verdict = await reviewer({ toolName: toolCall.name, target: decision.target })
+      if (verdict.verdict === 'allow') {
+        log.info('AI 辅助审核放行', {
+          sessionId,
+          toolName: toolCall.name,
+          reason: verdict.reason
+        })
+        // 留痕：不弹卡也要让用户看得到有一次自动放行，理由挂在工具卡片上
+        rendererClient.agentEvent.onToolAutoReviewed({
+          sessionId,
+          toolCallId: toolCall.id,
+          toolName: toolCall.name,
+          summary: decision.target,
+          reason: verdict.reason
+        })
+        return undefined
+      }
+      reviewNote = verdict.reason
+      log.info('AI 辅助审核转人工', {
+        sessionId,
+        toolName: toolCall.name,
+        reason: verdict.reason
+      })
+    }
+
     const denyHit = decision.decision === 'ask' && decision.hardAsk
     const summary = summarizeToolArgs(toolCall.name, ctx.args)
     log.info('危险工具待用户确认', {
@@ -615,6 +653,7 @@ export function createBeforeToolCallHook(
       toolCallId: toolCall.id,
       summary,
       denyHit,
+      ...(reviewNote ? { reviewNote } : {}),
       expiresAt
     })
     const outcome = await slot.promise
@@ -692,6 +731,8 @@ export function clearSessionPermissions(sessionId: string): void {
   clearSessionSandboxGrants(sessionId)
   // 档位同样按会话存内存：会话删掉后必须一起清，避免 sessionId 复用时继承上次的姿态
   clearSessionPermissionMode(sessionId)
+  // AI 审核的放行缓存同理：不清会让新会话继承上一轮「这条安全」的判断
+  clearSessionAutoReviews(sessionId)
 }
 
 /** 写入持久白名单（仅 bash 且未命中破坏性命令；deny 兜底不可被白名单覆盖）。 */

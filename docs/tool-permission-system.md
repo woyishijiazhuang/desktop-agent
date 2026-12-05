@@ -16,9 +16,12 @@
    - 6.2 [bash 命令决策（decideBash）](#62-bash-命令决策decidebash)
    - 6.3 [文件操作决策（decideFile）](#63-文件操作决策decidefile)
    - 6.4 [install_skill 处理](#64-install_skill-处理)
-   - 6.5 [自动放行机制（isRunAutoAllowed）](#65-自动放行机制isrunautoallowed)
-   - 6.6 [破坏性命令 deny 兜底](#66-破坏性命令-deny-兜底)
-   - 6.7 [权限确认交互流程](#67-权限确认交互流程)
+   - 6.5 [MCP 工具调用处理（mcp_call）](#65-mcp-工具调用处理mcp_call)
+   - 6.6 [会话权限档位（四档）](#66-会话权限档位输入框胶囊2026-12-05)
+   - 6.7 [自动放行机制（isRunAutoAllowed）](#67-自动放行机制isrunautoallowed)
+   - 6.8 [破坏性命令 deny 兜底](#68-破坏性命令-deny-兜底)
+   - 6.9 [权限确认交互流程](#69-权限确认交互流程)
+   - 6.10 [AI 辅助审核（review 档）](#610-ai-辅助审核review-档2026-12-05)
 7. [第 5 层：bash OS 沙箱（SandboxManager）](#7-第-5-层bash-os-沙箱sandboxmanager)
 8. [放行规则记录与作用域](#8-放行规则记录与作用域)
 9. [子代理的权限处理](#9-子代理的权限处理)
@@ -205,25 +208,30 @@ const DANGEROUS_TOOLS = new Set(['write_file', 'edit_file', 'bash', 'install_ski
 
 ### 6.6 会话权限档位（输入框胶囊，2026-12-05）
 
-**源码**：`shared/permission-mode.ts`、`agent/runtime/session-permission.ts`、`permission.ts`
+**源码**：`shared/permission-mode.ts`、`agent/runtime/session-permission.ts`、`permission.ts`、`agent/runtime/ai-review.ts`
 
-输入框工具条上提供三档，按会话存内存（`Map<sessionId, mode>`），删除会话时随 `clearSessionPermissions` 一起清掉：
+输入框工具条上提供四档，按会话存内存（`Map<sessionId, mode>`），删除会话时随 `clearSessionPermissions` 一起清掉（含 AI 审核缓存）：
 
-| 档位       | 行为                                                                    |
-| ---------- | ----------------------------------------------------------------------- |
-| `readonly` | 危险工具一律拦截并返回 `read_only` 结局；唯一例外是 bash 的只读简单命令 |
-| `ask`      | 默认档位，即历史行为：可写边界内放行、越界/未命中白名单时询问           |
-| `auto`     | 等价于对本会话开启「跳过工具确认」；`hardAsk` 仍强制确认                |
+| 档位       | 行为                                                                        |
+| ---------- | --------------------------------------------------------------------------- |
+| `readonly` | 危险工具一律拦截并返回 `read_only` 结局；唯一例外是 bash 的只读简单命令     |
+| `ask`      | 默认档位，即历史行为：可写边界内放行、越界/未命中白名单时询问               |
+| `review`   | 本来要弹卡的 `ask(soft)` 先交 AI 判一次：低风险自动放行（留痕），其余转人工 |
+| `auto`     | 等价于对本会话开启「跳过工具确认」；`hardAsk` 仍强制确认                    |
 
-判定顺序（`createBeforeToolCallHook`）：计划模式 → **只读档位** → 常规决策 → 自动放行。
-只读必须排在自动放行之前，否则「只读 + 计划已批准/定时任务」会互相抵消。
+判定顺序（`createBeforeToolCallHook`）：计划模式 → **只读档位** → 常规决策 → 自动放行 → **AI 审核** → 人工确认。
+只读必须排在自动放行之前，否则「只读 + 计划已批准/定时任务」会互相抵消；AI 审核排在自动放行之后，
+因为计划批准 / 定时任务 / 语音已经是用户明确授权，不需要再让 AI 复核一遍。
 
-两条边界：
+三条边界：
 
-- 档位**只影响是否确认，不改变沙箱可写边界**。选「免确认」也不会自动批准沙箱提权——越界写仍走提权流程，`docs/sandbox-escalation-design.md` 的红线不被绕过。
+- 档位**只影响是否确认，不改变沙箱可写边界**。选「免确认」或「AI 辅助审核」都不会自动批准沙箱提权——
+  越界写仍走提权流程，`docs/sandbox-escalation-design.md` 的红线不被绕过。
 - 只读拦截返回的是 `read_only` 分类结局（`[权限：只读会话 · 请勿重试]`），让模型不要把「用户这次不想改」当成执行失败去改写重试。
+- AI 审核的放行**只在本次调用有效**：不写 `bashAllowlist`、不写会话放行表、不扩可写根；
+  同一命令下次仍重新判断（放行结论在会话内缓存，见 6.10）。
 
-**视觉约定**：档位标签默认是「无边框 + `--text-3` 灰字」，与 git 分支、模型名同一档视觉权重；只有偏离 `ask` 才染色——`readonly` 用虚线边表示能力被收窄，`auto` 用橙色警示表示确认被关掉。安全项的默认值不该在输入框里抢注意力，异常才喊话（同一原则也用在思考强度：默认只有一颗暗灯泡，改了档位才显示文字并转主色）。
+**视觉约定**：档位标签默认是「无边框 + `--text-3` 灰字」，与 git 分支、模型名同一档视觉权重；只有偏离 `ask` 才染色——`readonly` 用虚线边表示能力被收窄，`auto` 用橙色警示表示确认被关掉。安全项的默认值不该在输入框里抢注意力，异常才喊话（同一原则也用在思考强度：默认只有一颗暗灯泡，改了档位才显示文字并转主色）。`review` 与 `ask` 同为灰字，靠「AI 辅助审核」文字 + 星形图标区分——它仍然会问你，只是先替你筛一遍。
 
 ### 6.7 自动放行机制（isRunAutoAllowed）
 
@@ -267,6 +275,32 @@ if (!decision.hardAsk && isRunAutoAllowed(sessionId, isVoiceAutoApprove)) return
 3. UI 展示工具名、一行摘要（`summarizeToolArgs`）、是否 `denyHit`。
 4. 用户响应后 renderer 调用 `resolvePermission(requestId, approved, scope)`。
 5. 超时或中断时按 `onTimeout` / `onAbort` 语义处理（默认拒绝）。
+
+### 6.10 AI 辅助审核（review 档，2026-12-05）
+
+**源码**：`agent/runtime/ai-review.ts`（编排、缓存、降级）、`agent/runtime/review-verdict.ts`（提示词与解析）
+
+用户选 `review` 档时，**本来要弹卡**的 `ask(soft)` 先交给审核器判一次：
+
+| 判定        | 结果                                                                          |
+| ----------- | ----------------------------------------------------------------------------- |
+| `allow`     | 直接放行，推 `ToolAutoReviewNotice` 留痕（工具卡显示「AI 审核」，悬停看理由） |
+| `ask`       | 照常弹确认卡，`reviewNote` 带上 AI 的理由（卡片里显示「AI 审核意见」）        |
+| 超时 / 失败 | 转人工确认（fail-closed），理由为「AI 审核超时/不可用」                       |
+
+**输入**：工具名、决策目标（命令原文 / 路径 / server-tool）、会话工作区、最近一条用户消息（≤600 字，仅作意图参考）。
+
+**三条红线**：
+
+- `hardAsk` 不参与审核（破坏性命令、`app_settings` 改配置）——AI 说安全也必须人来点；
+- 沙箱提权不参与审核——扩可写根属于边界变更，仍由人批准；
+- 放行不落任何规则（不写 `bashAllowlist`、不写 `sessionBashAllow` / `sessionFileAllow` / `sessionMcpAllow`、不 `grantSessionWritableRoots`）。
+
+**缓存与成本**：只缓存 `allow`（会话级，键为 `toolName + target`），`clearSessionPermissions` 时一并清除；转人工不缓存。同一目标的并发调用复用同一个 in-flight Promise。每次调用按 `usage_logs.kind='review'` 计入用量，超时上限 6s。
+
+**模型**：由 `agent-manager` 注入 `createToolReviewer(sessionId, () => resolveAuxModel(sessionId))`，即会话当前模型（无会话模型回落默认模型）。每次调用现取，切模型无需重建 Agent；取不到模型时直接转人工。
+
+**与自动放行的关系**：`isRunAutoAllowed`（计划批准 / 定时任务 / 语音 / 全局「跳过工具确认」）先命中就直接放行，AI 不再复核——那些场景用户已经给过更宽的授权。也就是说全局「跳过工具确认」开启后，`review` 档等价于 `auto` 档。
 
 ---
 
@@ -324,10 +358,10 @@ if (!decision.hardAsk && isRunAutoAllowed(sessionId, isVoiceAutoApprove)) return
 
 **源码**：`src/main/agent/subagent.ts` 第 106–116 行、第 181 行
 
-| 子代理类型                 | 权限钩子                                | 行为                                                                            |
-| -------------------------- | --------------------------------------- | ------------------------------------------------------------------------------- |
-| **plan**（只读规划子代理） | `planReadonlyHook`                      | 仅放行 `READONLY_COMMANDS` 中的 bash 只读简单命令，其余全部硬拒（不走用户确认） |
-| **general**（通用子代理）  | 复用主会话的 `createBeforeToolCallHook` | 危险工具仍弹用户确认，与主 Agent 行为一致                                       |
+| 子代理类型                 | 权限钩子                                | 行为                                                                             |
+| -------------------------- | --------------------------------------- | -------------------------------------------------------------------------------- |
+| **plan**（只读规划子代理） | `planReadonlyHook`                      | 仅放行 `READONLY_COMMANDS` 中的 bash 只读简单命令，其余全部硬拒（不走用户确认）  |
+| **general**（通用子代理）  | 复用主会话的 `createBeforeToolCallHook` | 危险工具仍弹用户确认，与主 Agent 行为一致；review 档同样生效（意图取子任务描述） |
 
 ---
 
@@ -378,9 +412,10 @@ if (!decision.hardAsk && isRunAutoAllowed(sessionId, isVoiceAutoApprove)) return
   │       ├─ mcp_call → 会话放行命中→allow / ask(soft)
   │       ├─ install_skill → ask(soft)，恒弹
   │       ├─ allow → 放行
-  │       ├─ ask(soft) + isRunAutoAllowed → 放行
   │       ├─ ask(hardAsk) → 始终弹确认（不可自动放行）
-  │       └─ ask(soft) + 无自动放行 → 弹确认 UI
+  │       ├─ ask(soft) + isRunAutoAllowed → 放行
+  │       ├─ ask(soft) + 档位 review + AI 判 allow → 放行（留痕；不写白名单、不扩可写根）
+  │       └─ ask(soft) 其余 → 弹确认 UI（review 档在此显示 AI 审核意见）
   │           ├─ 用户允许(once) → 本次放行
   │           ├─ 用户允许(session) → 记录会话放行
   │           ├─ 用户允许(always) → 记录持久白名单（仅bash）
@@ -393,13 +428,15 @@ if (!decision.hardAsk && isRunAutoAllowed(sessionId, isVoiceAutoApprove)) return
 
 ## 12. 关键文件索引
 
-| 文件                                    | 职责                                                                                                                                    |
-| --------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/main/agent/runtime/permission.ts`  | 权限决策引擎（核心）：`createBeforeToolCallHook`、`decideBash`、`decideFile`、`resolvePermission`、`DENY_PATTERNS`、`READONLY_COMMANDS` |
-| `src/main/agent/runtime/sandbox.ts`     | OS 沙箱封装 + 文件域策略：`getSessionFsPolicy`、`getSessionWriteBoundary`、`isSandboxWriteAllowed`、`SandboxManager`、`resolveSrtWin`   |
-| `src/main/agent/tools/index.ts`         | 工具注册表 + `wrapGate`（启停门控）+ `wrapSandboxFsPolicy`（沙箱文件策略门）+ `buildTools`                                              |
-| `src/main/agent/types.ts`               | 类型定义：`PermissionScope`、`InteractionKind`、`SETTING_PERMISSION_AUTO_APPROVE` 等常量                                                |
-| `src/main/agent/runtime/interaction.ts` | 统一交互通道：`beginInteraction`、`respondInteraction`、`clearSessionInteractions`                                                      |
-| `src/main/agent/runtime/plan-mode.ts`   | 计划模式状态管理：`isPlanMode`、`markPlanAutoAllow`                                                                                     |
-| `src/main/agent/agent-manager.ts`       | Agent 生命周期管理，`createBeforeToolCallHook` 的调用点                                                                                 |
-| `src/main/agent/subagent.ts`            | 子代理系统：`planReadonlyHook` + 复用主会话权限钩子                                                                                     |
+| 文件                                       | 职责                                                                                                                                    |
+| ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/main/agent/runtime/permission.ts`     | 权限决策引擎（核心）：`createBeforeToolCallHook`、`decideBash`、`decideFile`、`resolvePermission`、`DENY_PATTERNS`、`READONLY_COMMANDS` |
+| `src/main/agent/runtime/ai-review.ts`      | AI 辅助审核编排：`reviewToolCall`、`createToolReviewer`、会话级放行缓存、超时与失败降级                                                 |
+| `src/main/agent/runtime/review-verdict.ts` | 审核提示词与输出解析（`parseVerdict` / `buildReviewUserText`），纯函数，便于单测                                                        |
+| `src/main/agent/runtime/sandbox.ts`        | OS 沙箱封装 + 文件域策略：`getSessionFsPolicy`、`getSessionWriteBoundary`、`isSandboxWriteAllowed`、`SandboxManager`、`resolveSrtWin`   |
+| `src/main/agent/tools/index.ts`            | 工具注册表 + `wrapGate`（启停门控）+ `wrapSandboxFsPolicy`（沙箱文件策略门）+ `buildTools`                                              |
+| `src/main/agent/types.ts`                  | 类型定义：`PermissionScope`、`InteractionKind`、`SETTING_PERMISSION_AUTO_APPROVE` 等常量                                                |
+| `src/main/agent/runtime/interaction.ts`    | 统一交互通道：`beginInteraction`、`respondInteraction`、`clearSessionInteractions`                                                      |
+| `src/main/agent/runtime/plan-mode.ts`      | 计划模式状态管理：`isPlanMode`、`markPlanAutoAllow`                                                                                     |
+| `src/main/agent/agent-manager.ts`          | Agent 生命周期管理，`createBeforeToolCallHook` 的调用点                                                                                 |
+| `src/main/agent/subagent.ts`               | 子代理系统：`planReadonlyHook` + 复用主会话权限钩子                                                                                     |

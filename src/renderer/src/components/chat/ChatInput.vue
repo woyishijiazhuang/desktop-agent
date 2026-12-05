@@ -27,6 +27,7 @@ import {
   LockClosedOutline,
   ShieldCheckmarkOutline,
   FlashOutline,
+  SparklesOutline,
   ChevronDownOutline
 } from '@vicons/ionicons5'
 import {
@@ -94,6 +95,7 @@ const permissionHint = computed(
 )
 const permissionIcon = computed(() => {
   if (permissionMode.value === 'readonly') return LockClosedOutline
+  if (permissionMode.value === 'review') return SparklesOutline
   if (permissionMode.value === 'auto') return FlashOutline
   return ShieldCheckmarkOutline
 })
@@ -717,8 +719,8 @@ function onKeydown(e: KeyboardEvent): void {
           <span v-if="gitInfo?.dirty" class="composer__git-dirty" aria-hidden="true" />
         </button>
 
-        <!-- 权限档位：只读 / 每次确认 / 免确认。改的是「要不要确认」，
-             不改沙箱可写边界（越界写仍要提权） -->
+        <!-- 权限档位：只读 / 每次确认 / AI 辅助审核 / 免确认。改的是「要不要确认」，
+             不改沙箱可写边界（越界写仍要提权）；AI 审核也不写白名单，只放行当次 -->
         <NDropdown
           :options="permissionOptions"
           :render-label="renderPermissionLabel"

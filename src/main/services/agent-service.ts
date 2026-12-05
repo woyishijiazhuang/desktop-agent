@@ -1054,8 +1054,9 @@ export class AgentService extends IpcService {
   }
 
   /**
-   * 设置会话权限档位（只读 / 每次确认 / 免确认）。
+   * 设置会话权限档位（只读 / 每次确认 / AI 辅助审核 / 免确认）。
    * 档位只影响「是否还要人工确认」，**不改变沙箱可写边界**：越界写仍走提权申请。
+   * review 档的 AI 放行也不写白名单，每次重新判断（见 runtime/ai-review.ts）。
    */
   async setPermissionMode(sessionId: string, mode: SessionPermissionMode): Promise<void> {
     if (!isSessionPermissionMode(mode)) {

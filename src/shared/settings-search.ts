@@ -100,7 +100,7 @@ const NO_UI_KEYS = new Set<SettingKey>([
 /** 设置项未登记 label 时的补充别名（口语说法，让人搜「跳确认」也能命中）。 */
 const EXTRA_KEYWORDS: Partial<Record<SettingKey, string[]>> = {
   [K.permissionTimeoutSec]: ['确认超时', '审批等待', '多久自动拒绝'],
-  [K.permissionAutoApprove]: ['跳过确认', '自动批准', '不再询问'],
+  [K.permissionAutoApprove]: ['跳过确认', '自动批准', '不再询问', 'AI 审核'],
   [K.sandboxWritableRoots]: ['可写目录', '允许写入'],
   [K.sandboxDenyReadRoots]: ['禁止读取', '不可读目录'],
   [K.sandboxNetworkAllowlist]: ['网络白名单', '允许联网'],
