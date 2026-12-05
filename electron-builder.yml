@@ -9,6 +9,12 @@ files:
   - '!**/.vscode/*'
   - '!src/*'
   - '!{scripts,docs,.trae}/*'
+  # 打包产物目录必须显式排除：files 里有正向 include 后，electron-builder 对
+  # directories.output 的默认排除会失效，上次的 .app / 临时解压目录会被当成
+  # 输入再打一层 asar（实测 app.asar 从 68MB 涨到 1.18GB，且把旧版 Electron.app
+  # 整份带进产物）。此处同时覆盖默认 dist 与带后缀的临时输出目录。
+  - '!dist/**'
+  - '!dist-*/**'
   - '!electron.vite.config.{js,ts,mjs,cjs}'
   - '!{.eslintcache,eslint.config.mjs,.oxfmtrc.jsonc,dev-app-update.yml,CHANGELOG.md,README.md}'
   - '!{.env,.env.*,.npmrc,pnpm-lock.yaml,pnpm-workspace.yaml,.editorconfig,.gitignore}'
