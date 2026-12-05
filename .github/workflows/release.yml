@@ -1,0 +1,35 @@
+name: Release
+
+# 打 tag 即发版：用仓库内置 GITHUB_TOKEN 创建 Release，不需要本地 token 或 gh 登录。
+# 发布说明由 GitHub 按「上一个 tag 到当前 tag」的提交自动生成（--generate-notes），
+# 所以 checkout 必须取全历史，浅克隆会让它找不到基线。
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: 创建 GitHub Release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: 发布
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # 幂等：重推 tag 或手动重跑时，已有 Release 就只补说明，不重复创建
+          if gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
+            echo "Release ${GITHUB_REF_NAME} 已存在，跳过创建"
+          else
+            gh release create "${GITHUB_REF_NAME}" \
+              --title "${GITHUB_REF_NAME}" \
+              --generate-notes \
+              --verify-tag
+          fi
