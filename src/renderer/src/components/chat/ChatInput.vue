@@ -290,10 +290,48 @@ const thinkingLevel = computed<ThinkingLevel>(() => chatStore.currentThinkingLev
 /** 强度下拉选项（useSettingsStore 导出，含「关闭」）。 */
 const thinkingLevelOptions = THINKING_LEVEL_OPTIONS
 
+/** 下拉选项（NDropdown 以 key 标识，@select 回传 key）。 */
+const thinkingOptions = computed<DropdownOption[]>(() =>
+  thinkingLevelOptions.map((o) => ({ key: o.value, label: o.label }))
+)
+
+const thinkingLabel = computed(
+  () => thinkingLevelOptions.find((o) => o.value === thinkingLevel.value)?.label ?? ''
+)
+
+/** 下拉项：档位名 + 已选对勾（行内样式：NDropdown 内容 teleport 到 body，scoped 不生效）。 */
+function renderThinkingLabel(option: DropdownOption): VNodeChild {
+  const checked = option.key === thinkingLevel.value
+  return h(
+    'div',
+    {
+      style:
+        'display:flex;align-items:center;justify-content:space-between;gap:16px;min-width:124px'
+    },
+    [
+      h('span', { style: 'font-size:13px;line-height:1.4' }, option.label as string),
+      checked
+        ? h(
+            'span',
+            { style: 'flex-shrink:0;font-size:12px;color:var(--primary);line-height:1' },
+            '✓'
+          )
+        : null
+    ]
+  )
+}
+
 /** 选中模型不支持推理时禁用思考控制（未选模型不限制）。 */
 const thinkingDisabled = computed(() => {
   const c = modelConfigs.findConfig(chatStore.currentModelKey)
   return c ? c.reasoning === false : false
+})
+
+/** 思考控件提示：关闭态说「点击开启」，非默认档位说清当前生效的是哪一档。 */
+const thinkingTitle = computed(() => {
+  if (thinkingDisabled.value) return '当前模型不支持推理，思考强度不可调'
+  if (thinkingLevel.value === 'off') return '思考强度：关闭 · 点击开启'
+  return `思考强度：${thinkingLabel.value} · 点击切换`
 })
 
 /** 当前选中的模型配置（判断能力用）。 */
@@ -434,7 +472,9 @@ watch(
   }
 )
 
-function onThinkingLevelChange(val: string | null): void {
+/** 思考强度选择（NDropdown 回传 key，需再窄化成 ThinkingLevel）。 */
+function onThinkingSelect(key: string | number): void {
+  const val = String(key)
   if (!isThinkingLevel(val)) return
   void chatStore.selectThinkingLevel(val)
 }
@@ -747,8 +787,10 @@ function onKeydown(e: KeyboardEvent): void {
         </span>
       </div>
 
-      <!-- 引擎胶囊：谁来回答 + 用多深的思考。两者强相关（模型决定是否支持推理），
-           装进同一容器后一眼是「一组」，中间细线分隔而不是两个游离的下拉 -->
+      <!-- 引擎：谁来回答 + 用多深的思考。
+           刻意做成「无边框、无底色」的 12px 灰字，视觉权重与 git 分支同档：
+           输入框的主角是文字、附件和发送键，模型名只在需要看时才被看见。
+           思考默认收起成一颗暗灯泡（关闭态），只有改了强度才把档位文字露出来。 -->
       <div class="composer__engine" :class="{ 'composer__control--locked': isBusy }">
         <NSelect
           :value="modelValue"
@@ -756,28 +798,36 @@ function onKeydown(e: KeyboardEvent): void {
           :render-label="renderModelLabel"
           size="small"
           :bordered="false"
+          :consistent-menu-width="false"
           placeholder="选择模型"
           class="composer__model"
           @update:value="onModelChange"
         />
         <span class="composer__engine-sep" aria-hidden="true" />
-        <NIcon
-          class="composer__engine-mark"
-          :class="{ 'composer__engine-mark--off': thinkingLevel === 'off' || thinkingDisabled }"
-          :size="13"
-          :title="thinkingDisabled ? '当前模型不支持推理' : '思考强度'"
-        >
-          <BulbOutline />
-        </NIcon>
-        <NSelect
-          :value="thinkingLevel"
-          :options="thinkingLevelOptions"
+        <NDropdown
+          :options="thinkingOptions"
+          :render-label="renderThinkingLabel"
           :disabled="thinkingDisabled"
-          size="small"
-          :bordered="false"
-          class="composer__thinking-level"
-          @update:value="onThinkingLevelChange"
-        />
+          trigger="click"
+          placement="top-end"
+          @select="onThinkingSelect"
+        >
+          <button
+            type="button"
+            class="composer__thinking"
+            :class="{ 'composer__thinking--active': thinkingLevel !== 'off' && !thinkingDisabled }"
+            :title="thinkingTitle"
+            :disabled="thinkingDisabled"
+          >
+            <NIcon :size="13"><BulbOutline /></NIcon>
+            <span
+              v-if="thinkingLevel !== 'off' && !thinkingDisabled"
+              class="composer__thinking-label"
+            >
+              {{ thinkingLabel }}
+            </span>
+          </button>
+        </NDropdown>
       </div>
 
       <div class="composer__actions">
@@ -1022,18 +1072,20 @@ function onKeydown(e: KeyboardEvent): void {
   background: var(--warning);
   flex-shrink: 0;
 }
-/* 权限胶囊：默认低调；免确认转警示色（用户需要知道自己关掉了确认），
-   只读用虚线边表示「能力被收窄」 */
+/* 权限档位：默认态「不是一个盒子」——只有一枚暗色的盾牌 + 12px 灰字，
+   和 git 分支、模型名同一档；边框保留 1px 但透明，hover 时才现形（不产生位移）。
+   偏离默认才有颜色：免确认转警示色（用户需要知道自己关掉了确认），
+   只读用虚线边表示「能力被收窄」。安全状态的默认值就该安静，异常才喊话。 */
 .composer__permission {
   display: inline-flex;
   align-items: center;
   gap: 4px;
   height: 24px;
   padding: 0 8px;
-  border: 1px solid color-mix(in srgb, var(--text-3) 26%, transparent);
+  border: 1px solid transparent;
   border-radius: 999px;
   background: transparent;
-  color: var(--text-2);
+  color: var(--text-3);
   font-size: 12px;
   white-space: nowrap;
   cursor: pointer;
@@ -1043,8 +1095,8 @@ function onKeydown(e: KeyboardEvent): void {
     background 0.15s ease;
 }
 .composer__permission:hover {
-  border-color: color-mix(in srgb, var(--primary) 45%, transparent);
-  color: var(--text-1);
+  border-color: color-mix(in srgb, var(--primary) 35%, transparent);
+  color: var(--text-2);
 }
 .composer__permission--auto {
   color: var(--warning);
@@ -1057,14 +1109,17 @@ function onKeydown(e: KeyboardEvent): void {
 }
 .composer__permission--readonly {
   color: var(--text-3);
+  border-color: color-mix(in srgb, var(--text-3) 40%, transparent);
   border-style: dashed;
 }
 .composer__permission-caret {
   opacity: 0.55;
   margin-left: -1px;
 }
-/* 窄窗口：收起文字只留图标，工具条不被挤成两行（title 里仍有完整说明） */
-@media (max-width: 820px) {
+/* 窄主区：收起权限/分支的文字只留图标，工具条不被挤成两行（title 里仍有完整说明）。
+   按「聊天主区实际宽度」判断而不是窗口宽度——拖宽预览面板同样会让这里变窄，
+   旧的 @media 只看窗口宽度，面板一拖宽就会出现「窗口够宽、输入框却被挤爆」的情况。 */
+@container chat-main (max-width: 520px) {
   .composer__permission-label,
   .composer__git-name {
     display: none;
@@ -1156,8 +1211,9 @@ function onKeydown(e: KeyboardEvent): void {
   gap: 4px;
   flex-shrink: 0;
 }
-/* 引擎胶囊：模型 + 思考装进同一个浅底容器，中间 1px 竖线分隔，
-   让「谁回答 / 想多深」看起来是一组设置，而不是两个游离的下拉框 */
+/* 引擎（模型 + 思考）：视觉上刻意「不存在」——
+   无边框、无底色、12px 灰字，与 git 分支同档权重；只有指针进入这一组时
+   才浮出一层极淡底色，把「这组能点」告诉手，而不是用盒子把视线从文字区拉走 */
 .composer__engine {
   display: inline-flex;
   align-items: center;
@@ -1166,32 +1222,74 @@ function onKeydown(e: KeyboardEvent): void {
   min-width: 0;
   /* 与发送按钮同处「发送区」：这颗胶囊决定这条消息怎么发出去 */
   margin-left: auto;
-  padding: 1px 4px;
-  border: 1px solid color-mix(in srgb, var(--text-3) 30%, transparent);
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--text-3) 7%, var(--bg));
+  padding: 0 2px;
+  border-radius: 8px;
+  background: transparent;
+  transition: background 0.15s ease;
+}
+.composer__engine:hover {
+  background: color-mix(in srgb, var(--text-3) 6%, transparent);
 }
 .composer__engine-sep {
   width: 1px;
-  height: 12px;
+  height: 11px;
   flex-shrink: 0;
   margin: 0 2px;
-  background: color-mix(in srgb, var(--text-3) 35%, transparent);
+  background: color-mix(in srgb, var(--text-3) 20%, transparent);
 }
-.composer__engine-mark {
-  margin-left: 5px;
-  flex-shrink: 0;
+/* 思考强度：默认态只有一颗暗灯泡（表示「可开」），开了才显示档位并转主色 */
+.composer__thinking {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 24px;
+  padding: 0 4px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-3);
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0.7;
+  transition:
+    color 0.15s ease,
+    background 0.15s ease,
+    opacity 0.15s ease;
+}
+.composer__thinking:hover:not(:disabled) {
   color: var(--text-2);
+  opacity: 1;
 }
-.composer__engine-mark--off {
-  opacity: 0.45;
+.composer__thinking:disabled {
+  cursor: not-allowed;
+  opacity: 0.35;
+}
+.composer__thinking--active {
+  color: var(--primary);
+  opacity: 1;
+  background: color-mix(in srgb, var(--primary) 10%, transparent);
+}
+.composer__thinking--active:hover:not(:disabled) {
+  color: var(--primary);
+}
+.composer__thinking-label {
+  padding-right: 1px;
 }
 .composer__model {
-  /* 可伸缩：空间不足时先压模型名，思考控制保持可读 */
-  flex: 0 1 172px;
-  width: 172px;
-  min-width: 88px;
-  max-width: 172px;
+  /* 宽度跟着模型名走：名字太长就省略，绝不留一段空白把下拉箭头推到远处
+     （固定的 150px 会在短名字时变成「字 + 一大段空 + 箭头」，反而是最强的视觉噪音） */
+  flex: 0 1 auto;
+  width: auto;
+  /* 再挤也留出一截，宁可省略也不能整块消失——不然输入框里会剩一根孤零零的竖线 */
+  min-width: 64px;
+  max-width: 150px;
+}
+/* 选中值里的「多模态」标签只在展开的下拉菜单里出现：
+   输入框里的模型名是「背景信息」，不需要一颗彩色标签反复喊话；
+   能不能传图，由附件按钮的禁用态在真要传图时提示。 */
+.composer__model :deep(.model-option .n-tag) {
+  display: none;
 }
 /* 预览面板拖宽后聊天区变窄（容器查询按聊天主区宽度，不看窗口）：
    收紧间距、下拉收窄，避免底部工具条溢出到面板下 */
@@ -1203,24 +1301,15 @@ function onKeydown(e: KeyboardEvent): void {
     gap: 0;
   }
   .composer__engine {
-    padding: 1px 2px;
-  }
-  .composer__thinking-level {
-    width: 62px;
+    padding: 0 1px;
   }
   .composer__model {
-    /* 优先保证模型名可读：下拉至少留 88px，其余控件已压到最小 */
-    flex: 1 1 auto;
-    width: 110px;
-    min-width: 88px;
-  }
-  /* 选中值里的「多模态」标签在窄区隐藏（发送时仍会做能力校验），把宽度留给模型名 */
-  .composer__model :deep(.model-option .n-tag) {
-    display: none;
+    /* 优先保证模型名可读：其余控件已压到最小，这里只收窄省略点 */
+    max-width: 118px;
   }
 }
 /* 极窄主区（<420px，多出现在窗口很窄 + 侧栏未折叠时）：再让一档，
-   否则引擎胶囊里各控件的最小宽度之和会把工具条顶出输入框。
+   否则引擎组里各控件的最小宽度之和会把工具条顶出输入框。
    只隐藏可从输入框本身看出的字数，不隐藏任何可操作控件。 */
 @container chat-main (max-width: 420px) {
   .composer__count {
@@ -1230,12 +1319,8 @@ function onKeydown(e: KeyboardEvent): void {
     gap: 2px;
     margin-left: 0;
   }
-  .composer__thinking-level {
-    width: 54px;
-  }
   .composer__model {
-    width: 88px;
-    min-width: 72px;
+    max-width: 96px;
   }
   .composer__voice-status {
     max-width: 88px;
@@ -1248,13 +1333,9 @@ function onKeydown(e: KeyboardEvent): void {
 .composer__control--locked {
   pointer-events: none;
 }
-.composer__thinking-level {
-  width: 78px;
-  flex-shrink: 0;
-}
 /* 统一内层控件聚焦表现（与容器一致：无外发光光环）：
    - 文字输入框：聚焦不做背景变色（亮/暗保持一致），无光晕
-   - 两个 select：聚焦/展开为紫色淡染背景，无光晕
+   - 模型下拉：聚焦/展开为紫色淡染背景，无光晕
    注意：输入框变量内联在 .n-input 根元素（即 .composer__input 自身），须直接作用于该元素；
    select 变量内联在子元素 .n-base-selection 上，用 :deep 后代选择器。均需 !important 压过内联。 */
 .composer__input {
@@ -1262,27 +1343,20 @@ function onKeydown(e: KeyboardEvent): void {
   --n-color-focus: var(--n-color) !important;
   --n-box-shadow-focus: none !important;
 }
-.composer__model :deep(.n-base-selection-label),
-.composer__thinking-level :deep(.n-base-selection-label) {
-  /* naive 的 label 自带不透明底色，放在胶囊里会显出一块白斑，抹掉后胶囊才是一整颗 */
+.composer__model :deep(.n-base-selection-label) {
+  /* naive 的 label 自带不透明底色，在无底色的引擎组里会显出一块白斑 */
   background-color: transparent !important;
 }
-.composer__model :deep(.n-base-selection),
-.composer__thinking-level :deep(.n-base-selection) {
-  /* 胶囊本身已有底色：hover 不再叠一块矩形，只在展开（focus）时淡淡染色 */
+.composer__model :deep(.n-base-selection) {
+  /* 引擎组本身没有底色：hover 不再叠一块矩形，只在展开（focus）时淡淡染色 */
   --n-color-focus: color-mix(in srgb, var(--primary) 9%, var(--bg-soft)) !important;
   --n-color-active: transparent !important;
   --n-box-shadow-focus: none !important;
-}
-/* select 选中值文字：默认更淡（--text-3，接近占位符），hover/聚焦时加深为 --text-2 提供反馈 */
-.composer__model :deep(.n-base-selection),
-.composer__thinking-level :deep(.n-base-selection) {
+  /* select 选中值文字：默认更淡（--text-3，接近占位符），hover/聚焦时加深为 --text-2 提供反馈 */
   --n-text-color: var(--text-3) !important;
 }
 .composer__model :deep(.n-base-selection:hover),
-.composer__model :deep(.n-base-selection--focus),
-.composer__thinking-level :deep(.n-base-selection:hover),
-.composer__thinking-level :deep(.n-base-selection--focus) {
+.composer__model :deep(.n-base-selection--focus) {
   --n-text-color: var(--text-2) !important;
 }
 .composer__actions {
@@ -1290,7 +1364,7 @@ function onKeydown(e: KeyboardEvent): void {
   align-items: center;
   gap: 6px;
   flex-shrink: 0;
-  /* 视图切换属于「读」、发送属于「写」，与引擎胶囊之间多留一点气口 */
+  /* 视图切换属于「读」、发送属于「写」，与引擎组之间多留一点气口 */
   margin-left: 4px;
 }
 /* 视图切换（简约/详细）：阅读偏好，与输入控件分隔，尺寸同工具按钮 */
