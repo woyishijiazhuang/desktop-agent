@@ -27,7 +27,7 @@ export const searchKnowledgeTool: AgentTool<typeof searchParams, { hits: number 
   executionMode: 'parallel',
   async execute(_toolCallId, p) {
     const limit = Math.max(1, Math.min(p.limit ?? 8, 20))
-    const embedding = resolveKbEmbedding()
+    const embedding = await resolveKbEmbedding()
 
     // 仅当存在可用向量时嵌入查询（避免无向量场景白费一次 embedding 调用）。
     let queryVector: Float32Array | null = null

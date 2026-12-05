@@ -1,11 +1,11 @@
 import { IpcService } from 'electron-ipc-service'
 import { db, type ModelConfig } from '../database'
 import {
-  setConfigApiKey,
   clearConfigApiKey,
-  setProviderApiKey,
   clearProviderApiKey,
   getDecryptedProviderApiKey,
+  writeProviderApiKey,
+  writeConfigApiKey,
   registerModelConfig,
   unregisterModelConfig,
   ensureAllModelConfigsRegistered,
@@ -30,6 +30,7 @@ import {
   type PresetModelInfo
 } from '../agent/model'
 import { getModelsInstance } from '../agent/model/models'
+import { encryptSecret } from '../utils/safe-key'
 import { createLogger } from '../utils/log'
 import { rendererClient } from '../infra/render-client'
 
@@ -63,11 +64,20 @@ export class ModelConfigService extends IpcService {
   }
 
   /** 创建一条模型配置并注册到运行时（旧单模型入口；新 UI 走 addModelsToProvider）。 */
-  createModelConfig(input: CreateModelConfigInput, apiKey?: string): ModelConfigSummary {
+  async createModelConfig(
+    input: CreateModelConfigInput,
+    apiKey?: string
+  ): Promise<ModelConfigSummary> {
     ensureAllModelConfigsRegistered(getModelsInstance())
     const filled = this.withProviderConnection(input)
+    // 先加密再建行：钥匙串授权被拒时直接抛错，不留下没有 Key 的模型配置
+    const trimmed = apiKey?.trim()
+    const encrypted = trimmed ? await encryptSecret(trimmed) : null
     const config = db.createModelConfig(toCreateParams(filled))
-    if (apiKey && apiKey.trim()) setConfigApiKey(config.id, apiKey.trim())
+    if (encrypted) {
+      if (config.providerId) writeProviderApiKey(config.providerId, encrypted)
+      else writeConfigApiKey(config.id, encrypted)
+    }
     registerModelConfig(getModelsInstance(), config)
     log.info('创建模型配置', {
       configId: config.id,
@@ -81,12 +91,19 @@ export class ModelConfigService extends IpcService {
   }
 
   /** 更新一条模型配置并重新注册。apiKey: string=覆盖，null=清除，undefined=不动。 */
-  updateModelConfig(id: string, patch: UpdateModelConfigInput): ModelConfigSummary {
+  async updateModelConfig(id: string, patch: UpdateModelConfigInput): Promise<ModelConfigSummary> {
     ensureAllModelConfigsRegistered(getModelsInstance())
+    // 换 Key 时先加密：授权被拒直接抛错，其它字段一行都不改
+    const nextKey = patch.apiKey?.trim()
+    const encrypted = nextKey ? await encryptSecret(nextKey) : null
     db.updateModelConfig(id, toUpdateParams(patch))
     if (patch.apiKey !== undefined) {
       if (patch.apiKey === null) clearConfigApiKey(id)
-      else if (patch.apiKey.trim()) setConfigApiKey(id, patch.apiKey.trim())
+      else if (encrypted) {
+        const freshKeyOwner = db.getModelConfig(id)
+        if (freshKeyOwner?.providerId) writeProviderApiKey(freshKeyOwner.providerId, encrypted)
+        else writeConfigApiKey(id, encrypted)
+      }
     }
     const fresh = db.getModelConfig(id)!
     unregisterModelConfig(getModelsInstance(), id)
@@ -135,7 +152,13 @@ export class ModelConfigService extends IpcService {
   }
 
   /** 新建服务商（可同时写入 Key）；模型在详情页批量加入。 */
-  createModelProvider(input: CreateModelProviderInput, apiKey?: string): ModelProviderSummary {
+  async createModelProvider(
+    input: CreateModelProviderInput,
+    apiKey?: string
+  ): Promise<ModelProviderSummary> {
+    // 先加密再建行：钥匙串授权被拒时抛错，不会留下一个没有 Key 的服务商空壳
+    const trimmed = apiKey?.trim()
+    const encrypted = trimmed ? await encryptSecret(trimmed) : null
     const provider = db.createModelProvider({
       name: input.name.trim(),
       source: input.source,
@@ -143,7 +166,7 @@ export class ModelConfigService extends IpcService {
       apiFormat: input.apiFormat,
       baseUrl: input.baseUrl?.trim() || null
     })
-    if (apiKey && apiKey.trim()) setProviderApiKey(provider.id, apiKey.trim())
+    if (encrypted) writeProviderApiKey(provider.id, encrypted)
     log.info('创建服务商', {
       providerId: provider.id,
       name: provider.name,
@@ -160,9 +183,14 @@ export class ModelConfigService extends IpcService {
    * 2) 重新注册受影响模型（Provider 的 baseUrl/api 不能原地改）；
    * 3) 换 Key 只动服务商一行，模型无需重注册。
    */
-  updateModelProvider(id: string, patch: UpdateModelProviderInput): ModelProviderSummary {
+  async updateModelProvider(
+    id: string,
+    patch: UpdateModelProviderInput
+  ): Promise<ModelProviderSummary> {
     const before = db.getModelProvider(id)
     if (!before) throw new Error('服务商不存在')
+    const nextKey = patch.apiKey?.trim()
+    const encrypted = nextKey ? await encryptSecret(nextKey) : null
     const provider = db.updateModelProvider(id, {
       name: patch.name?.trim(),
       source: patch.source,
@@ -172,7 +200,7 @@ export class ModelConfigService extends IpcService {
     })
     if (patch.apiKey !== undefined) {
       if (patch.apiKey === null) clearProviderApiKey(id)
-      else if (patch.apiKey.trim()) setProviderApiKey(id, patch.apiKey.trim())
+      else if (encrypted) writeProviderApiKey(id, encrypted)
     }
 
     const connectionChanged =
@@ -263,7 +291,7 @@ export class ModelConfigService extends IpcService {
   async fetchProviderModels(providerId: string): Promise<PresetModelInfo[]> {
     const provider = db.getModelProvider(providerId)
     if (!provider) throw new Error('服务商不存在')
-    const apiKey = getDecryptedProviderApiKey(providerId)
+    const apiKey = await getDecryptedProviderApiKey(providerId)
     // 预置服务商未覆盖地址时走 catalog endpoint（Anthropic 等路径规则不同）
     if (provider.source === 'preset' && provider.presetProvider && !provider.baseUrl) {
       return fetchPresetModelsOnline(provider.presetProvider, apiKey)
@@ -317,7 +345,7 @@ export class ModelConfigService extends IpcService {
     }
     let apiKey: string
     try {
-      apiKey = getDecryptedApiKey(configId)
+      apiKey = await getDecryptedApiKey(configId)
     } catch (err) {
       throw new Error(err instanceof Error ? err.message : '无法读取已存储的 API Key')
     }

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ipcErrorMessage } from '@renderer/utils/error-message'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useMessage, NButton, NAlert, NIcon } from 'naive-ui'
 import { RefreshOutline, PencilOutline, Sparkles, SettingsOutline } from '@vicons/ionicons5'
@@ -96,7 +97,7 @@ function friendlyError(msg: string): string {
   if (lower.includes('aborted')) {
     return '已中止生成。'
   }
-  return msg
+  return ipcErrorMessage(msg)
 }
 
 onMounted(async () => {

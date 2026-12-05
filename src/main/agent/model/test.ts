@@ -19,7 +19,7 @@ export async function testModelConfig(
   if (!config) return { ok: false, error: '模型配置不存在' }
   let apiKey: string
   try {
-    apiKey = getDecryptedApiKey(configId)
+    apiKey = await getDecryptedApiKey(configId)
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : String(err) }
   }

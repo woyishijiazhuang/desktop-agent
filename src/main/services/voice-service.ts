@@ -58,7 +58,7 @@ function getSetting<T>(key: SettingKey, fallback: T): T {
 }
 
 /** 读取并解密 MiMo 语音 API key。未配置时抛引导性错误。 */
-function getApiKey(): string {
+async function getApiKey(): Promise<string> {
   const encryptedB64 = db.getSetting<string>(SETTING_VOICE_API_KEY)
   if (!encryptedB64) {
     throw new Error(
@@ -70,7 +70,7 @@ function getApiKey(): string {
 
 /** MiMo API 公共请求封装：统一 header/超时/错误解析。 */
 async function postJson(base: string, body: unknown): Promise<unknown> {
-  const key = getApiKey()
+  const key = await getApiKey()
   const resp = await fetch(`${base}/chat/completions`, {
     method: 'POST',
     headers: { 'api-key': key, 'Content-Type': 'application/json' },
@@ -112,10 +112,12 @@ export class VoiceService extends IpcService {
   }
 
   /** 保存并加密 MiMo 语音 API key（明文不落库）。 */
-  setApiKey(key: string): void {
+  async setApiKey(key: string): Promise<void> {
     const trimmed = key.trim()
     if (!trimmed) throw new Error('API key 不能为空')
-    db.setSetting(SETTING_VOICE_API_KEY, encryptSecret(trimmed).toString('base64'))
+    // 先加密再写库：钥匙串授权被拒时保留旧 Key
+    const encrypted = await encryptSecret(trimmed)
+    db.setSetting(SETTING_VOICE_API_KEY, encrypted.toString('base64'))
     log.info('已设置 MiMo 语音 API key')
   }
 

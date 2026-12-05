@@ -535,7 +535,7 @@ export class AgentManager {
       streamFn: (m, context, options) => getModelsInstance().streamSimple(m, context, options),
       getApiKey: async (provider) => {
         try {
-          return getDecryptedApiKey(provider)
+          return await getDecryptedApiKey(provider)
         } catch (err) {
           log.error('getApiKey 失败', { sessionId, provider, error: err })
           return undefined
@@ -561,7 +561,7 @@ export class AgentManager {
       streamFn: (m, context, options) => getModelsInstance().streamSimple(m, context, options),
       getApiKey: async (provider) => {
         try {
-          return getDecryptedApiKey(provider)
+          return await getDecryptedApiKey(provider)
         } catch (err) {
           log.error('getApiKey 失败', { sessionId, provider, error: err })
           return undefined

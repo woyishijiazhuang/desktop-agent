@@ -81,12 +81,15 @@ export class KnowledgeService extends IpcService {
     }
   }
 
-  setConfig(patch: { enabled?: boolean; embedding?: KbEmbeddingPatch | null }): KnowledgeConfig {
+  async setConfig(patch: {
+    enabled?: boolean
+    embedding?: KbEmbeddingPatch | null
+  }): Promise<KnowledgeConfig> {
     if (patch.enabled !== undefined) {
       db.setSetting(SETTING_KB_ENABLED, patch.enabled)
     }
     if (patch.embedding !== undefined) {
-      writeEmbeddingSettings(patch.embedding)
+      await writeEmbeddingSettings(patch.embedding)
     }
     log.info('知识库配置已更新', {
       enabled: patch.enabled,
@@ -119,7 +122,7 @@ export class KnowledgeService extends IpcService {
       // 本地无鉴权端点（如 Ollama）未配 key 时允许空，请求不带 Authorization 头。
       let apiKey = ''
       try {
-        apiKey = getDecryptedApiKey(config.id)
+        apiKey = await getDecryptedApiKey(config.id)
       } catch {
         // 未配置 key：视为无鉴权本地端点
       }
@@ -139,7 +142,7 @@ export class KnowledgeService extends IpcService {
         const saved = readStoredSettings()
         if (saved?.source === 'custom' && saved.apiKeyEncrypted) {
           try {
-            apiKey = decryptKbEmbeddingKey(saved.apiKeyEncrypted)
+            apiKey = await decryptKbEmbeddingKey(saved.apiKeyEncrypted)
           } catch {
             apiKey = ''
           }
@@ -218,7 +221,7 @@ export class KnowledgeService extends IpcService {
 
   /** 用当前 embedding 配置批量重算向量（更换配置后旧向量失效时调用）。 */
   async reembedDocuments(ids?: string[]): Promise<{ ok: boolean; error?: string; count: number }> {
-    const embedding = resolveKbEmbedding()
+    const embedding = await resolveKbEmbedding()
     if (!embedding) {
       return { ok: false, error: '未配置 embedding 模型，无法重新嵌入', count: 0 }
     }
@@ -269,7 +272,7 @@ export class KnowledgeService extends IpcService {
   async searchDocuments(query: string, limit = 8): Promise<KbSearchHit[]> {
     const trimmed = query.trim()
     if (!trimmed) return []
-    const embedding = resolveKbEmbedding()
+    const embedding = await resolveKbEmbedding()
     let queryVector: Float32Array | null = null
     let vectorModel: string | null = null
     if (embedding && db.hasVectors(embeddingModelKey(embedding))) {
@@ -324,7 +327,7 @@ function readEmbeddingView(): KbEmbeddingView | null {
 }
 
 /** 写 settings：合并保存，custom 的 key 经 safeStorage 加密。 */
-function writeEmbeddingSettings(patch: KbEmbeddingPatch | null): void {
+async function writeEmbeddingSettings(patch: KbEmbeddingPatch | null): Promise<void> {
   if (patch === null) {
     db.deleteSetting(SETTING_KB_EMBEDDING_CONFIG)
     return
@@ -346,7 +349,8 @@ function writeEmbeddingSettings(patch: KbEmbeddingPatch | null): void {
   const prev = readStoredSettings()
   let apiKeyEncrypted = prev?.source === 'custom' ? prev.apiKeyEncrypted : undefined
   if (patch.apiKey !== undefined) {
-    apiKeyEncrypted = patch.apiKey === null ? undefined : encryptKbEmbeddingKey(patch.apiKey.trim())
+    apiKeyEncrypted =
+      patch.apiKey === null ? undefined : await encryptKbEmbeddingKey(patch.apiKey.trim())
   }
   db.setSetting(
     SETTING_KB_EMBEDDING_CONFIG,
@@ -410,7 +414,7 @@ async function ingestFile(filePath: string, buf: Buffer, hash: string): Promise<
 
   // 4. 配置了 embedding 则后台向量化：先以 indexing 状态落库（文档立即出现在管理列表），
   //    嵌入在后台队列逐个完成后再更新为 ready / error，避免导入按钮长时间转圈。
-  const embedding = resolveKbEmbedding()
+  const embedding = await resolveKbEmbedding()
   if (embedding && chunkIds.length > 0) {
     db.updateDocument(doc.id, { status: 'indexing', chunkCount: chunkIds.length, error: null })
     void queueEmbedDocument(doc.id, chunkIds, chunks, embedding)

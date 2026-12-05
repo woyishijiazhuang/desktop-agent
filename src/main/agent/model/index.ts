@@ -8,7 +8,13 @@ import type { ApiFormat, ModelConfigSource, ModelPricing, ModelPeakPeriod } from
 export type { ApiFormat, ModelConfigSource, ModelPricing, ModelPeakPeriod }
 
 export { getDecryptedApiKey, setConfigApiKey, clearConfigApiKey } from './crypto'
-export { getDecryptedProviderApiKey, setProviderApiKey, clearProviderApiKey } from './crypto'
+export {
+  getDecryptedProviderApiKey,
+  setProviderApiKey,
+  clearProviderApiKey,
+  writeProviderApiKey,
+  writeConfigApiKey
+} from './crypto'
 
 export type { PresetProviderInfo, PresetModelInfo, PresetModelCost } from './preset-catalog'
 export {

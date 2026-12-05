@@ -58,7 +58,7 @@ export const webSearchTool: AgentTool<typeof params, WebSearchDetails> = {
   executionMode: 'parallel',
   async execute(_toolCallId, p) {
     // 未配置 key 时抛错，引导用户在设置中配置
-    const apiKey = getWebSearchApiKey()
+    const apiKey = await getWebSearchApiKey()
     const max = Math.min(p.max_results ?? 5, MAX_RESULTS_LIMIT)
     const start = Date.now()
     log.info('网页搜索', { query: p.query, max })
@@ -129,7 +129,7 @@ export const webSearchTool: AgentTool<typeof params, WebSearchDetails> = {
  * 设置页「测试连接」按钮使用；验证失败抛错并附 Tavily 返回的错误信息。
  */
 export async function testWebSearchConnection(key?: string): Promise<void> {
-  const apiKey = key?.trim() || getWebSearchApiKey()
+  const apiKey = key?.trim() || (await getWebSearchApiKey())
   const res = await fetch(TAVILY_WEB_SEARCH_URL, {
     method: 'POST',
     headers: {

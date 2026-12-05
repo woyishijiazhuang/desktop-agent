@@ -1,5 +1,5 @@
-import { safeStorage } from 'electron'
 import { db } from '../../database'
+import { decryptSecret, encryptSecret } from '../../utils/safe-key'
 import { getDecryptedApiKey } from '../model'
 import { findBuiltinModel } from '../model/preset-catalog'
 import { SETTING_KB_EMBEDDING_CONFIG } from '../types'
@@ -50,7 +50,7 @@ export interface ResolvedEmbedding {
  * - model 模式：读取关联模型配置的 baseUrl/modelId 与其加密 key。
  * - custom 模式：读取设置内加密 key。
  */
-export function resolveKbEmbedding(): ResolvedEmbedding | null {
+export async function resolveKbEmbedding(): Promise<ResolvedEmbedding | null> {
   const raw = db.getSetting<string>(SETTING_KB_EMBEDDING_CONFIG)
   if (!raw) return null
   let s: KbEmbeddingSettings
@@ -73,7 +73,7 @@ export function resolveKbEmbedding(): ResolvedEmbedding | null {
     // 本地无鉴权端点（如 Ollama）未配 key 时允许空，请求不带 Authorization 头。
     let apiKey = ''
     try {
-      apiKey = getDecryptedApiKey(s.configId)
+      apiKey = await getDecryptedApiKey(s.configId)
     } catch {
       // 未配置 key：视为无鉴权本地端点
     }
@@ -90,7 +90,7 @@ export function resolveKbEmbedding(): ResolvedEmbedding | null {
     let apiKey = ''
     if (s.apiKeyEncrypted) {
       try {
-        apiKey = decryptKbEmbeddingKey(s.apiKeyEncrypted)
+        apiKey = await decryptKbEmbeddingKey(s.apiKeyEncrypted)
       } catch {
         return null
       }
@@ -107,19 +107,13 @@ export function resolveKbEmbedding(): ResolvedEmbedding | null {
 }
 
 /** 解密 custom 模式存储的 API key（base64 → safeStorage 解密）。 */
-export function decryptKbEmbeddingKey(encryptedB64: string): string {
-  if (!safeStorage.isEncryptionAvailable()) {
-    throw new Error('系统不支持安全存储（safeStorage 不可用），无法解密 API key')
-  }
-  return safeStorage.decryptString(Buffer.from(encryptedB64, 'base64'))
+export async function decryptKbEmbeddingKey(encryptedB64: string): Promise<string> {
+  return decryptSecret(Buffer.from(encryptedB64, 'base64'))
 }
 
 /** 加密并写入 custom 模式的 API key（base64 存入 settings JSON）。无 key 时返回 undefined。 */
-export function encryptKbEmbeddingKey(key: string): string {
-  if (!safeStorage.isEncryptionAvailable()) {
-    throw new Error('系统不支持安全存储（safeStorage 不可用），无法加密 API key')
-  }
-  return safeStorage.encryptString(key).toString('base64')
+export async function encryptKbEmbeddingKey(key: string): Promise<string> {
+  return (await encryptSecret(key)).toString('base64')
 }
 
 /** 生成知识块 embedding_model 标识（baseUrl|modelId），用于向量失效判定。 */

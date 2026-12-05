@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ipcErrorMessage } from '@renderer/utils/error-message'
 import { ref, reactive, computed, watch } from 'vue'
 import {
   NModal,
@@ -230,12 +231,6 @@ function removePeakPeriod(index: number): void {
   form.peakPeriods.splice(index, 1)
 }
 
-/** 去掉 ipcRenderer.invoke 追加的英文前缀，只留可读信息。 */
-function errorMessage(err: unknown): string {
-  const raw = err instanceof Error ? err.message : String(err)
-  return raw.replace(/^Error invoking remote method '[^']*':\s*(?:Error:\s*)?/, '')
-}
-
 async function onSave(): Promise<void> {
   if (!props.editing || !canSave.value) return
   saving.value = true
@@ -252,7 +247,7 @@ async function onSave(): Promise<void> {
     message.success('模型已更新')
     emit('update:show', false)
   } catch (err) {
-    message.error(errorMessage(err))
+    message.error(ipcErrorMessage(err))
   } finally {
     saving.value = false
   }
@@ -265,7 +260,7 @@ async function onTest(): Promise<void> {
   try {
     testResult.value = await store.test(props.editing.id)
   } catch (err) {
-    testResult.value = { ok: false, error: errorMessage(err) }
+    testResult.value = { ok: false, error: ipcErrorMessage(err) }
   } finally {
     testing.value = false
   }

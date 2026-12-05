@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ipcErrorMessage } from '@renderer/utils/error-message'
 import { computed, ref } from 'vue'
 import {
   NCard,
@@ -49,7 +50,7 @@ async function onSave(): Promise<void> {
     webSearchTestResult.value = null
     message.success('Tavily API Key 已保存')
   } catch (err) {
-    message.error(err instanceof Error ? err.message : String(err))
+    message.error(ipcErrorMessage(err))
   } finally {
     webSearchSaving.value = false
   }

@@ -20,15 +20,17 @@ export function hasWebSearchApiKey(): boolean {
 }
 
 /** 解密并返回 Tavily API Key。未配置时抛错，引导用户先去设置中配置。 */
-export function getWebSearchApiKey(): string {
+export async function getWebSearchApiKey(): Promise<string> {
   const b64 = db.getSetting<string>(SETTING_WEB_SEARCH_API_KEY)
   if (!b64) throw new Error('未配置 Tavily API Key，请先在「设置 → 工具」中配置')
   return decryptSecret(Buffer.from(b64, 'base64'))
 }
 
 /** 加密并保存 Tavily API Key（覆盖旧值）。 */
-export function setWebSearchApiKeyConfig(key: string): void {
-  db.setSetting(SETTING_WEB_SEARCH_API_KEY, encryptSecret(key).toString('base64'))
+export async function setWebSearchApiKeyConfig(key: string): Promise<void> {
+  // 先加密再写库：钥匙串授权被拒时不覆盖旧 Key
+  const encrypted = await encryptSecret(key)
+  db.setSetting(SETTING_WEB_SEARCH_API_KEY, encrypted.toString('base64'))
   log.info('已保存 Tavily API Key')
 }
 

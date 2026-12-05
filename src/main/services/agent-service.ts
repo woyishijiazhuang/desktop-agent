@@ -807,8 +807,8 @@ export class AgentService extends IpcService {
   }
 
   /** 保存 Tavily API Key（safeStorage 加密存储，覆盖旧值）。 */
-  setWebSearchApiKey(key: string): void {
-    setWebSearchApiKeyConfig(key)
+  async setWebSearchApiKey(key: string): Promise<void> {
+    await setWebSearchApiKeyConfig(key)
     log.info('已保存 Tavily API Key')
   }
 

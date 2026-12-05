@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ipcErrorMessage } from '@renderer/utils/error-message'
 import { computed, reactive, ref, watch } from 'vue'
 import {
   NModal,
@@ -150,7 +151,7 @@ async function onSave(): Promise<void> {
     }
     emit('update:show', false)
   } catch (err) {
-    message.error(err instanceof Error ? err.message : String(err))
+    message.error(ipcErrorMessage(err))
   } finally {
     saving.value = false
   }
