@@ -13,7 +13,7 @@ import type {
   PresetModelInfo,
   ModelKey
 } from '@main/agent/types'
-import { SETTING_DEFAULT_MODEL, formatModelKey, parseModelKey } from '@main/agent/types'
+import { SETTING_DEFAULT_MODEL, formatModelKey, parseModelKey } from '@shared/app-config'
 
 /**
  * 模型配置状态：服务商（Key / 地址）→ 模型（参数）两层。

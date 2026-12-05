@@ -478,9 +478,14 @@ function toggleThinking(index: number): void {
   font-size: 12.5px;
   line-height: 1.5;
   color: var(--text-2);
+  /* 展开后要能读到全文：原来 nowrap 单行省略，正文被挤成一行、只能靠 title 悬停看。
+     限 3 行是防止某一步甩出一大段说明把工作条撑成正文；更长内容仍在 title 里有全文。 */
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
   user-select: text;
 }
 </style>

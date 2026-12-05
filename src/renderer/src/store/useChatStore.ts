@@ -15,7 +15,7 @@ import type {
   ComposerSkill
 } from '../service/chat-events'
 import type { ModelKey, ThinkingLevel } from '@main/agent/types'
-import { formatModelKey, isThinkingLevel, parseModelKey } from '@main/agent/types'
+import { formatModelKey, isThinkingLevel, parseModelKey } from '@shared/app-config'
 import type { Message as DbMessage } from '@main/database'
 
 // 重新导出容器与工具状态类型，保持既有 import 路径（如 ToolCallCard）不变。

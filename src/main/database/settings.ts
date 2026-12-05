@@ -1,6 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { SettingRow } from './types'
-import { isThemeColorKey } from '../infra/theme-palettes'
+import { isThemeColorKey } from '@shared/theme-palettes'
 import { isValidAccelerator } from '@shared/accelerator'
 import { type SettingKey } from '@shared/setting-keys'
 import {

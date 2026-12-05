@@ -2,7 +2,7 @@ import type { SettingKey } from '@shared/setting-keys'
 import { SETTING_KEYS } from '@shared/setting-keys'
 import { db, type SettingRevisionSource } from '../database'
 import { rendererClient } from '../infra/render-client'
-import { isThemeColorKey } from '../infra/theme-palettes'
+import { isThemeColorKey } from '@shared/theme-palettes'
 import { applyGlobalThemeColor, applyThemeMode } from './theme-service'
 import { createLogger } from '../utils/log'
 

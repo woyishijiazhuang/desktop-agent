@@ -3,6 +3,7 @@ import { readFile, stat } from 'node:fs/promises'
 import { extname } from 'node:path'
 import { fromPreviewUrl } from '@shared/preview'
 import { createLogger } from '../utils/log'
+import { isPreviewAllowed } from './preview-allowlist'
 
 const log = createLogger('file-protocol')
 
@@ -69,6 +70,11 @@ export function installFilePreviewProtocol(): void {
   protocol.handle(SCHEME, async (request) => {
     try {
       const filePath = fromPreviewUrl(request.url)
+      // 只服务已授权目录：渲染层拼不出「读任意本地文件」的能力（见 preview-allowlist.ts）
+      if (!isPreviewAllowed(filePath)) {
+        log.warn('预览路径不在授权目录内，已拒绝', { filePath })
+        return new Response('forbidden', { status: 403 })
+      }
       const info = await stat(filePath)
       if (!info.isFile()) return new Response('not a file', { status: 404 })
       if (info.size > MAX_SERVE_BYTES) {

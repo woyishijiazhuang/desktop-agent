@@ -20,6 +20,7 @@ import CompressDivider from './CompressDivider.vue'
 import SessionFilesCard from './SessionFilesCard.vue'
 import WelcomeView from './WelcomeView.vue'
 import { contentToProcessItems, type OutlineItem, type ProcessItem } from './processTypes'
+import { isFoldableContent } from './processGrouping'
 import { extractUserText } from '@renderer/utils/messageText'
 import { useStableMessageKeys } from '@renderer/composables/useStableMessageKeys'
 import { provideStickToBottomPause } from '@renderer/composables/useStickToBottomPause'
@@ -107,6 +108,53 @@ type LayoutRow = LayoutItem | LayoutTurn
  * assistant 消息收进工作条。这样既不会弄丢产物卡与撤销入口，又让一轮十几步读文件/
  * 跑命令不再刷屏。
  */
+/**
+ * 消息行对象缓存：键是消息对象本身。
+ * 流式期间 store 只替换末条消息对象，其余消息引用不变——命中缓存直接复用行对象，
+ * 下游 MessageItem 的 `message` prop 引用稳定，就不会每 token 跟着重渲染一遍。
+ * 缓存命中仍校验签名（role / toolCall id 序列 / 合并结果 / 分界标记），
+ * 任何结构变化都会重建行，不会把旧结构贴在新内容上。
+ */
+const rowCache = new WeakMap<object, { sig: string; row: LayoutItem }>()
+
+/** 行结构签名：只含「决定行结构」的字段，不含正文文本（正文由 message 引用自行更新）。 */
+function rowSig(
+  message: AgentMessage,
+  matched: Map<string, ToolResultMessage> | undefined,
+  isBoundary: boolean
+): string {
+  const m = message as { role?: string; id?: number; content?: unknown }
+  let sig = `${m.role ?? ''}|${m.id ?? ''}|${isBoundary ? 1 : 0}`
+  if (Array.isArray(m.content)) {
+    for (const b of m.content as { type?: string; id?: string }[]) {
+      if (b.type === 'toolCall') sig += `|c${b.id ?? ''}`
+    }
+  }
+  if (matched) for (const k of matched.keys()) sig += `|r${k}`
+  return sig
+}
+
+function cachedRow(
+  message: AgentMessage,
+  itemId: string,
+  matched: Map<string, ToolResultMessage> | undefined,
+  isBoundary: boolean
+): LayoutItem {
+  const key = message as object
+  const sig = rowSig(message, matched, isBoundary)
+  const hit = rowCache.get(key)
+  if (hit && hit.sig === sig) return hit.row
+  const row: LayoutItem = {
+    kind: 'message',
+    id: itemId,
+    message,
+    matchedToolResults: matched,
+    isCompressBoundary: isBoundary
+  }
+  rowCache.set(key, { sig, row })
+  return row
+}
+
 const layout = computed<LayoutRow[]>(() => {
   const resultByCall = new Map<string, ToolResultMessage>()
   for (const item of keyed.value) {
@@ -145,26 +193,21 @@ const layout = computed<LayoutRow[]>(() => {
           }
         }
       }
-      // 无匹配结果时传 undefined（保持 prop 引用稳定）：layout 在流式期间每帧重算，
-      // 若为无 toolCall 的消息也新建空 Map，所有 assistant 子组件都会因 prop 引用
-      // 变化而每帧重渲染。仅在有结果时传递，非末条消息便不再随流式刷新。
-      out.push({
-        kind: 'message',
-        id: item.id,
-        message: item.message,
-        matchedToolResults: matched.size > 0 ? matched : undefined,
-        isCompressBoundary: m.id === boundary || mergedBoundary
-      })
+      // 无匹配结果时传 undefined（保持 prop 引用稳定），再由 cachedRow 复用行对象：
+      // 流式期间只有末条消息会重建，其余行引用不变，下游不会每帧重渲染。
+      out.push(
+        cachedRow(
+          item.message,
+          item.id,
+          matched.size > 0 ? matched : undefined,
+          m.id === boundary || mergedBoundary
+        )
+      )
     } else if (m.role === 'toolResult' && consumed.has((m as ToolResultMessage).toolCallId)) {
       // 结果已并入对应工具卡，跳过独立渲染
       continue
     } else {
-      out.push({
-        kind: 'message',
-        id: item.id,
-        message: item.message,
-        isCompressBoundary: m.id === boundary
-      })
+      out.push(cachedRow(item.message, item.id, undefined, m.id === boundary))
     }
   }
 
@@ -208,37 +251,17 @@ const layout = computed<LayoutRow[]>(() => {
 })
 
 /**
- * 某条 assistant 消息能否并入工作条（简约模式的折叠条件）：
- * - 必须是 assistant，且有过程块（思考 / 工具调用）；
- * - 不能是本轮的最后一条 assistant（那条承载结论正文、重新生成入口）；
- * - 不能产生文件改动或产物链接（write_file / edit_file / file:// 文本）——
- *   产物卡与撤销入口都挂在消息行上，折进组里会丢入口；
- * - 与前一行之间不能隔着 user 消息（由 flush 逻辑保证连续性）。
+ * 某条 assistant 消息能否并入工作条（简约模式的折叠条件）。
+ *
+ * 「有过程、没碰文件、没产物链接」三条由 processGrouping.isFoldableContent 统一定义
+ *（MessageItem 的消息内聚合用同一套）。这里只补一条**上下文**判断：其后到下一个提问
+ * 之间还有 assistant，说明它不是本轮结尾——结尾那条承载结论正文与重新生成入口。
  */
 function isFoldableStep(list: LayoutItem[], index: number): boolean {
   const item = list[index]
   const m = item.message as { role?: string; content?: unknown }
   if (m.role !== 'assistant') return false
-  if (!Array.isArray(m.content)) return false
-  const blocks = m.content as { type?: string; name?: string; text?: string }[]
-  const hasProcess = blocks.some((b) => b.type === 'thinking' || b.type === 'toolCall')
-  if (!hasProcess) return false
-  if (
-    blocks.some(
-      (b) =>
-        b.type === 'toolCall' &&
-        (b.name === 'write_file' || b.name === 'edit_file' || b.name === 'download')
-    )
-  ) {
-    return false
-  }
-  if (
-    blocks.some(
-      (b) => b.type === 'text' && typeof b.text === 'string' && b.text.includes('file://')
-    )
-  )
-    return false
-  // 本轮结尾判定：其后到下一个 user 之间没有 assistant → 是结尾，不折叠
+  if (!isFoldableContent(m.content)) return false
   for (let j = index + 1; j < list.length; j++) {
     const role = (list[j].message as { role?: string }).role
     if (role === 'user') break
@@ -257,7 +280,26 @@ function outlineText(content: unknown): string {
   return raw.length > 80 ? `${raw.slice(0, 80)}…` : raw
 }
 
+/**
+ * 提问锚点签名：只有「提问增删」会改变它。
+ * 流式增量每秒改几十次 assistant 内容，但用户提问不变——下游（提问导航、回退目标）
+ * 靠这个签名短路，不必跟着重算。
+ */
+const userAnchorSig = computed(() => {
+  let sig = ''
+  for (const item of keyed.value) {
+    const m = item.message as { role?: string; id?: number; timestamp?: number }
+    if (m.role !== 'user') continue
+    sig += `${item.id}:${m.timestamp ?? 0};`
+  }
+  return sig
+})
+
+let outlineCache: { sig: string; items: OutlineItem[] } = { sig: '', items: [] }
+
 const outlineItems = computed<OutlineItem[]>(() => {
+  const sig = userAnchorSig.value
+  if (sig === outlineCache.sig) return outlineCache.items
   const out: OutlineItem[] = []
   for (const row of layout.value) {
     if (row.kind !== 'message') continue
@@ -265,6 +307,7 @@ const outlineItems = computed<OutlineItem[]>(() => {
     if (m.role !== 'user' || typeof m.id !== 'number') continue
     out.push({ mid: m.id, text: outlineText(m.content) })
   }
+  outlineCache = { sig, items: out }
   return out
 })
 
@@ -279,17 +322,26 @@ const outlineVisible = computed(() => outlineItems.value.length >= 1 && scrollOv
  * 消息级「回退到此处」目标（仅 user 消息）：按消息时间戳换算该条之后最早的 applied 记录，
  * 交给 MessageItem 渲染悬停回退按钮。该条之后无改动（或已全部撤销）则不给入口。
  */
+let revertCache: { key: string; map: Map<string, RevertTarget> } = { key: '', map: new Map() }
+
 const revertTargets = computed<Map<string, RevertTarget>>(() => {
-  const map = new Map<string, RevertTarget>()
   const sid = props.sessionId
-  if (!sid) return map
-  for (const item of layout.value) {
-    if (item.kind !== 'message') continue
-    const m = item.message as { role?: string; timestamp?: number }
-    if (m.role !== 'user') continue
-    const target = fileHistoryStore.resolveRevertTarget(sid, m.timestamp)
-    if (target) map.set(item.id, target)
+  // 依赖三项：提问增删（签名）、文件变更版本（store 自增）、会话切换。
+  // 流式 token 不改变其中任何一项，因此整轮回答只算一次（原来每个 token 都要
+  // 对每个提问做一次 filter+sort，一次长回答是几十万次排序）。
+  const cacheKey = `${sid ?? ''}|${userAnchorSig.value}|${fileHistoryStore.version}`
+  if (revertCache.key === cacheKey) return revertCache.map
+  const map = new Map<string, RevertTarget>()
+  if (sid) {
+    const anchors: { key: string; timestamp: number }[] = []
+    for (const item of keyed.value) {
+      const m = item.message as { role?: string; timestamp?: number }
+      if (m.role !== 'user' || !m.timestamp) continue
+      anchors.push({ key: item.id, timestamp: m.timestamp })
+    }
+    for (const [k, v] of fileHistoryStore.resolveRevertTargets(sid, anchors)) map.set(k, v)
   }
+  revertCache = { key: cacheKey, map }
   return map
 })
 

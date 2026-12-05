@@ -3,6 +3,7 @@ import { DatabaseSync } from 'node:sqlite'
 import path from 'node:path'
 import { performance } from 'node:perf_hooks'
 import { mkdirSync } from 'node:fs'
+import { createHash } from 'node:crypto'
 import { createLogger } from '../utils/log'
 import { SYSTEM_PROMPT_REVISION } from '../agent/types'
 import { initSchema } from './schema'
@@ -113,12 +114,29 @@ export { resolveDefaultWorkdir }
   }[]
 
   if (pending.length > 0) {
-    const groupKey = (c: {
+    /** 服务商归组键：同源同协议同地址才合并。 */
+    const baseGroupOf = (c: {
       source: string
       preset_provider: string | null
       base_url: string | null
       api_format: string
     }): string => `${c.source}|${c.preset_provider ?? ''}|${c.base_url ?? ''}|${c.api_format}`
+
+    /**
+     * Key 指纹：同组但 Key 不同 = 两个不同的账号/租户，必须拆成两个服务商。
+     * 早期实现只按 baseGroup 分组，后到的 Key 被静默丢弃，那些模型会拿错 Key
+     * 跑请求（表现是莫名其妙的 401），且没有任何日志可查。
+     */
+    const keyFp = (buf: Uint8Array | null): string =>
+      buf ? createHash('sha256').update(buf).digest('hex').slice(0, 12) : ''
+
+    const groupKeyOf = (c: {
+      source: string
+      preset_provider: string | null
+      base_url: string | null
+      api_format: string
+      api_key_encrypted: Uint8Array | null
+    }): string => `${baseGroupOf(c)}|${keyFp(c.api_key_encrypted)}`
 
     const existing = raw
       .prepare(
@@ -133,7 +151,7 @@ export { resolveDefaultWorkdir }
       base_url: string | null
       api_key_encrypted: Uint8Array | null
     }[]
-    const byGroup = new Map(existing.map((p) => [groupKey(p), p]))
+    const byGroup = new Map(existing.map((p) => [groupKeyOf(p), p]))
 
     const insertProvider = raw.prepare(
       `INSERT INTO model_providers
@@ -145,39 +163,67 @@ export { resolveDefaultWorkdir }
     )
     const bindConfig = raw.prepare('UPDATE model_configs SET provider_id = ? WHERE id = ?')
 
-    for (const c of pending) {
-      const group = groupKey(c)
-      let provider = byGroup.get(group)
-      if (!provider) {
-        const id = crypto.randomUUID()
-        insertProvider.run(
-          id,
-          c.display_name,
-          c.source,
-          c.preset_provider,
-          c.api_format,
-          c.base_url,
-          c.api_key_encrypted,
-          c.created_at,
-          c.created_at
-        )
-        provider = {
-          id,
-          source: c.source,
-          preset_provider: c.preset_provider,
-          api_format: c.api_format,
-          base_url: c.base_url,
-          api_key_encrypted: c.api_key_encrypted
+    // 迁移是「一把梭」的批量写：任何一步失败都必须整体回滚，否则会留下
+    // 「一半配置有 provider_id、一半没有」的中间态，下次启动又按新规则重跑，
+    // 分组结果与上一次不同 → provider 越迁越多。
+    let splitByKey = 0
+    raw.exec('BEGIN IMMEDIATE')
+    try {
+      for (const c of pending) {
+        const group = groupKeyOf(c)
+        let provider = byGroup.get(group)
+        if (!provider && !c.api_key_encrypted) {
+          // 无 Key 的旧行：归到同 baseGroup 下已有的服务商（通常是唯一那个），
+          // 不另造一个空 Key 的重复服务商
+          for (const [k, p] of byGroup) {
+            if (k.startsWith(`${baseGroupOf(c)}|`)) {
+              provider = p
+              break
+            }
+          }
         }
-        byGroup.set(group, provider)
-      } else if (!provider.api_key_encrypted && c.api_key_encrypted) {
-        // 同组里只有部分行存了 Key：把第一份补到服务商上
-        setKey.run(c.api_key_encrypted, Date.now(), provider.id)
-        provider.api_key_encrypted = c.api_key_encrypted
+        if (!provider) {
+          const id = crypto.randomUUID()
+          insertProvider.run(
+            id,
+            c.display_name,
+            c.source,
+            c.preset_provider,
+            c.api_format,
+            c.base_url,
+            c.api_key_encrypted,
+            c.created_at,
+            c.created_at
+          )
+          provider = {
+            id,
+            source: c.source,
+            preset_provider: c.preset_provider,
+            api_format: c.api_format,
+            base_url: c.base_url,
+            api_key_encrypted: c.api_key_encrypted
+          }
+          byGroup.set(group, provider)
+          if (pending.some((o) => o !== c && baseGroupOf(o) === baseGroupOf(c))) splitByKey++
+        } else if (!provider.api_key_encrypted && c.api_key_encrypted) {
+          // 同组里只有部分行存了 Key：把第一份补到服务商上
+          setKey.run(c.api_key_encrypted, Date.now(), provider.id)
+          provider.api_key_encrypted = c.api_key_encrypted
+        }
+        bindConfig.run(provider.id, c.id)
       }
-      bindConfig.run(provider.id, c.id)
+      raw.exec('COMMIT')
+    } catch (err) {
+      raw.exec('ROLLBACK')
+      log.error('模型配置迁移失败，已回滚（本次沿用行内 Key 兜底，下次启动重试）', {
+        configs: pending.length,
+        error: err instanceof Error ? err.message : String(err)
+      })
     }
 
+    if (splitByKey > 0) {
+      log.warn('同组存在多份不同 Key，已按 Key 拆分为独立服务商', { groups: splitByKey })
+    }
     log.info('模型配置已迁移到服务商分层', {
       configs: pending.length,
       providers: byGroup.size

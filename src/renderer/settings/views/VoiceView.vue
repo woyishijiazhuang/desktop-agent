@@ -11,7 +11,7 @@ import {
   useMessage
 } from 'naive-ui'
 import { useSettingsStore } from '@renderer/store/useSettingsStore'
-import { VOICE_PRESETS, type VoiceRegion, type VoiceLanguage } from '@main/agent/types'
+import { VOICE_PRESETS, type VoiceRegion, type VoiceLanguage } from '@shared/app-config'
 
 const settings = useSettingsStore()
 const message = useMessage()

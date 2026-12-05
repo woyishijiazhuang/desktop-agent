@@ -20,6 +20,7 @@ import { getLogFilePath, clearLogFile, createLogger } from '../utils/log'
 import { fileUrlToPath } from '../utils/file-url'
 import { renderSafeMarkdown } from '../utils/safe-markdown'
 import { readAndExtractDocument } from '../utils/doc-parser'
+import { allowPreviewDir } from '../infra/preview-allowlist'
 import { db } from '../database'
 import { rendererClient } from '../infra/render-client'
 import {
@@ -90,6 +91,11 @@ export class AppService extends IpcService {
     if (!info) throw new Error(`文件不存在或无法访问：${path}`)
     if (info.isDirectory()) throw new Error('目录不支持预览，请打开所在文件夹查看')
     if (!info.isFile()) throw new Error('仅支持预览普通文件')
+
+    // 用户主动打开的文件 = 显式授权：把它所在目录加进 appfile:// 白名单，
+    // HTML 产物的相对资源（./img/a.png）才能一起加载。没经这一步的文件，
+    // 协议层一律 403（渲染层无法自行拼 URL 读任意路径）。
+    allowPreviewDir(dirname(path))
 
     const kind = previewKindOf(path)
     const base: PreviewInfo = {

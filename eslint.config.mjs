@@ -46,5 +46,26 @@ export default defineConfig(
       ]
     }
   },
+  {
+    // 分层守卫：渲染层只能从 @main 引入**类型**（编译期擦除），不能引入运行期值。
+    // 引入值会把主进程模块及其依赖打进渲染包——一旦该模块用了 node / electron，
+    // 构建仍然通过、运行时才炸。共享常量请放 @shared（见 src/shared/app-config.ts）。
+    files: ['src/renderer/**/*.{ts,mts,tsx,vue}'],
+    rules: {
+      '@typescript-eslint/no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: ['@main/*'],
+              allowTypeImports: true,
+              message:
+                '渲染层禁止从主进程模块引入运行期值；共享常量/类型请放 @shared（见 src/shared/app-config.ts）'
+            }
+          ]
+        }
+      ]
+    }
+  },
   eslintConfigPrettier
 )

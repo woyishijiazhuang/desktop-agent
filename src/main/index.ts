@@ -20,6 +20,8 @@ import { initAutoUpdateService } from './services/update-service'
 import { registerCustomSchemes } from './infra/schemes'
 import { installVoiceAssetProtocol } from './infra/asset-protocol'
 import { installFilePreviewProtocol } from './infra/file-protocol'
+import { resetPreviewRoots } from './infra/preview-allowlist'
+import { disposeDocParseWorker } from './utils/doc-parse-worker'
 import icon from '../../resources/icon.png?asset'
 // 副作用：初始化主进程文件日志（electron-log，捕获 console 写入 userData/logs/main.log）
 import { createLogger } from './utils/log'
@@ -76,6 +78,9 @@ app.whenReady().then(async () => {
 
   // 安装语音 VAD 资源协议处理器（appasset:// 供渲染进程 fetch onnx / ort wasm）
   installVoiceAssetProtocol()
+  // appfile:// 只服务已授权目录：启动时以「全部工作区 + userData」为根，
+  // 之后用户每次经预览面板打开文件再授权其所在目录（见 infra/preview-allowlist.ts）
+  resetPreviewRoots([app.getPath('userData'), ...db.listWorkspaces().map((w) => w.workdir)])
   installFilePreviewProtocol()
 
   // 启动补种随包内置技能到 userData/skills（失败仅告警，见 skills-store）。补种只影响
@@ -148,6 +153,8 @@ app.on('before-quit', () => {
   stopScheduler()
   // 回收全部持久化 shell 与后台命令进程，避免孤儿进程
   bashSessionManager.disposeAll()
+  // 终止文档解析线程（否则未 unref 的等待方会拖住退出）
+  disposeDocParseWorker()
   // 终止全部 MCP server 进程树（stdio 子进程及其 npx/node 子孙），避免孤儿进程。
   // 不阻塞退出：Windows 转交独立的 taskkill 进程执行，Unix 为毫秒级同步系统调用。
   mcpManager.killAllProcessTrees()

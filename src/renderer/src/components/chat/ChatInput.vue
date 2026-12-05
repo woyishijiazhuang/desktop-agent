@@ -35,7 +35,7 @@ import { useAttachments } from '@renderer/composables/useAttachments'
 import { useVoiceChat, type VoicePhase } from '@renderer/composables/useVoiceChat'
 import { mainClient } from '@renderer/utils/main-client'
 import type { ThinkingLevel, InstalledSkill } from '@main/agent/types'
-import { formatModelKey, isThinkingLevel, parseModelKey } from '@main/agent/types'
+import { formatModelKey, isThinkingLevel, parseModelKey } from '@shared/app-config'
 
 const props = defineProps<{ isBusy: boolean }>()
 const emit = defineEmits<{

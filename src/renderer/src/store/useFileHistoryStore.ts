@@ -22,11 +22,22 @@ export interface RevertTarget {
  * 会话消息区挂载时经 listSessionChanges 拉一次全量（跨重启状态准确），
  * 之后 onFileChanges 推送增量合并（新记录登记 / 撤销后状态翻转）。
  */
+/** 空结果共享引用：调用方只读取，避免每次分配新数组。 */
+const EMPTY_APPLIED: FileChangeItem[] = []
+
 export const useFileHistoryStore = defineStore('fileHistory', () => {
   /** sessionId → (toolCallId → 变更项)。 */
   const bySession = ref(new Map<string, Map<string, FileChangeItem>>())
   /** 已拉取过全量的会话（推送先到时也直接合并，不阻塞）。 */
   const loaded = new Set<string>()
+  /**
+   * 变更版本号：每次合并/翻转自增。
+   * listApplied 的结果被消息区按用户提问逐条消费（回退目标），流式期间每 token 都会
+   * 重新求值——没有版本号就得每次 filter+sort 整张表，一次回答下来是几十万次排序。
+   */
+  const version = ref(0)
+  let appliedCacheVersion = -1
+  const appliedCache = new Map<string, FileChangeItem[]>()
 
   /** 合并变更项（推送与全量共用；同 toolCallId 后到覆盖）。 */
   function applyChanges(sessionId: string, items: FileChangeItem[]): void {
@@ -39,6 +50,7 @@ export const useFileHistoryStore = defineStore('fileHistory', () => {
     for (const item of items) {
       if (item.toolCallId) m.set(item.toolCallId, item)
     }
+    version.value++
   }
 
   /** 会话消息区挂载/切换时调用：拉一次该会话的变更全量（每会话仅一次，失败允许重试）。 */
@@ -68,8 +80,18 @@ export const useFileHistoryStore = defineStore('fileHistory', () => {
    */
   function listApplied(sessionId: string): FileChangeItem[] {
     const m = bySession.value.get(sessionId)
-    if (!m) return []
-    return [...m.values()].filter((i) => i.status === 'applied').sort((a, b) => a.logId - b.logId)
+    if (!m) return EMPTY_APPLIED
+    if (appliedCacheVersion !== version.value) {
+      appliedCache.clear()
+      appliedCacheVersion = version.value
+    }
+    const hit = appliedCache.get(sessionId)
+    if (hit) return hit
+    const items = [...m.values()]
+      .filter((i) => i.status === 'applied')
+      .sort((a, b) => a.logId - b.logId)
+    appliedCache.set(sessionId, items)
+    return items
   }
 
   /**
@@ -80,13 +102,39 @@ export const useFileHistoryStore = defineStore('fileHistory', () => {
     messageTimestamp: number | undefined
   ): RevertTarget | null {
     if (!sessionId || !messageTimestamp) return null
-    const affected = listApplied(sessionId).filter((i) => i.createdAt >= messageTimestamp)
-    if (affected.length === 0) return null
-    return {
-      logId: affected[0].logId,
-      files: new Set(affected.map((i) => i.path)).size,
-      changes: affected.length
+    const m = resolveRevertTargets(sessionId, [{ key: 'k', timestamp: messageTimestamp }])
+    return m.get('k') ?? null
+  }
+
+  /**
+   * 批量换算「回退到此处」目标（消息区每个提问一条）。
+   * 一次取 applied 列表、每个提问只扫一遍，避免 U 个提问各做一次 filter+sort。
+   * 返回 key → target，无改动的提问不出现在结果里（= 不显示回退入口）。
+   */
+  function resolveRevertTargets(
+    sessionId: string | null | undefined,
+    anchors: { key: string; timestamp: number }[]
+  ): Map<string, RevertTarget> {
+    const out = new Map<string, RevertTarget>()
+    if (!sessionId || anchors.length === 0) return out
+    const applied = listApplied(sessionId)
+    if (applied.length === 0) return out
+    // applied 已按 logId 升序；logId 记录的是落盘顺序，与 createdAt 同向。
+    // 对每个提问取「不早于该消息时间戳」的第一条作为回退点，并统计其后的影响面。
+    for (const a of anchors) {
+      let first: FileChangeItem | null = null
+      const files = new Set<string>()
+      let changes = 0
+      for (const i of applied) {
+        if (i.createdAt < a.timestamp) continue
+        if (!first) first = i
+        files.add(i.path)
+        changes++
+      }
+      if (!first) continue
+      out.set(a.key, { logId: first.logId, files: files.size, changes })
     }
+    return out
   }
 
   /**
@@ -135,9 +183,11 @@ export const useFileHistoryStore = defineStore('fileHistory', () => {
     ensureSessionLoaded,
     getItem,
     countLaterApplied,
+    version,
     listApplied,
     listFiles,
     resolveRevertTarget,
+    resolveRevertTargets,
     undo,
     revertTo,
     undoSession

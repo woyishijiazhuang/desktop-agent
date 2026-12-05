@@ -7,7 +7,7 @@ import {
   FIND_SKILL_SOURCE_LABELS,
   FIND_SKILL_SOURCE_HOMEPAGES,
   type FindSkillSource
-} from '@main/agent/types'
+} from '@shared/app-config'
 
 /** find_skill 工具在工具注册表中的 name。 */
 const FIND_SKILL_TOOL = 'find_skill'

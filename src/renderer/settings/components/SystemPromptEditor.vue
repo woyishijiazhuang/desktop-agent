@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { nextTick, onMounted, ref, watch } from 'vue'
 import { NButton, NSpace } from 'naive-ui'
-import { buildDefaultSystemPrompt } from '@main/agent/types'
+import { buildDefaultSystemPrompt } from '@shared/system-prompt'
 
 const props = defineProps<{ modelValue: string; saving?: boolean }>()
 const emit = defineEmits<{ save: [value: string] }>()

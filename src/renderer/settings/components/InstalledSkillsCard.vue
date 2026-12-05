@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { NCard, NTag, NSwitch, NButton, NPopconfirm, NSpace, useMessage } from 'naive-ui'
 import { useSettingsStore } from '@renderer/store/useSettingsStore'
-import { SKILL_SOURCE_LABELS } from '@main/agent/types'
+import { SKILL_SOURCE_LABELS } from '@shared/app-config'
 import { RUNTIME_LABELS } from '@shared/runtime-env'
 
 const settings = useSettingsStore()

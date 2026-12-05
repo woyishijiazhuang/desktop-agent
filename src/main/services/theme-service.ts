@@ -9,7 +9,7 @@ import {
   isThemeColorKey,
   type ThemeColorKey,
   type ThemePalette
-} from '../infra/theme-palettes'
+} from '@shared/theme-palettes'
 import { rendererClient, rendererClientForWorkspace } from '../infra/render-client'
 import { createLogger } from '../utils/log'
 

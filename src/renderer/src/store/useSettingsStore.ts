@@ -63,7 +63,7 @@ import {
   DEFAULT_VOICE_FAST_CHANNEL,
   DEFAULT_VOICE_TOOL_PHRASES,
   VOICE_PRESETS
-} from '@main/agent/types'
+} from '@shared/app-config'
 
 /** 思考级别可选项（renderer 选择器用）。须与 @main/agent/types 的 ThinkingLevel 一一对应。 */
 export const THINKING_LEVEL_OPTIONS: { value: ThinkingLevel; label: string }[] = [

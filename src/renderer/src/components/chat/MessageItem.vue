@@ -26,6 +26,8 @@ import type {
 import ReasoningBlock from './ReasoningBlock.vue'
 import ToolCallCard from './ToolCallCard.vue'
 import ActivityGroup from './ActivityGroup.vue'
+import { blockToProcessItem } from './processTypes'
+import { isProcessNote } from './processGrouping'
 import type { ProcessItem } from './processTypes'
 import UserImageBlock from './UserImageBlock.vue'
 import UserFileBlock from './UserFileBlock.vue'
@@ -144,7 +146,10 @@ const units = computed<RenderUnit[]>(() => {
     return out
   }
 
-  // 简约：把连续的过程块（思考 / 工具调用）聚合成一组；正文到达即断开分组
+  // 简约：把连续的过程块聚合成一组。
+  // 判定与 MessageList 的跨消息聚合共用 processTypes/processGrouping：
+  // 中间位置的文字是「过程说明」（「我先看下目录」这类），折进工作条；
+  // **末块文字是结论**，永远独立展示、不折叠。
   let group: { items: ProcessItem[]; start: number; end: number } | null = null
   const flush = (): void => {
     if (!group) return
@@ -158,16 +163,20 @@ const units = computed<RenderUnit[]>(() => {
   }
   for (let i = 0; i < bs.length; i++) {
     const b = bs[i]
+    const atTail = i === bs.length - 1
     if (b.kind === 'text') {
-      flush()
-      if (b.text) {
-        out.push({
-          kind: 'text',
-          key: `t${i}`,
-          text: b.text,
-          streaming: busy && i === bs.length - 1
-        })
+      // 末块文字是结论；带结构的长段落也是正文。两者都独立渲染（MarkdownRender）。
+      // 只有短过渡语（「我先看下目录」这类）才折进工作条，避免灰字条里露出裸语法。
+      if (b.text && (atTail || !isProcessNote(b.text))) {
+        flush()
+        out.push({ kind: 'text', key: `t${i}`, text: b.text, streaming: busy && atTail })
+        continue
       }
+      const note = blockToProcessItem({ type: 'text', text: b.text })
+      if (!note) continue
+      if (!group) group = { items: [], start: i, end: i }
+      group.items.push(note)
+      group.end = i
       continue
     }
     const item: ProcessItem =

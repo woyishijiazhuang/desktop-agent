@@ -26,7 +26,7 @@ import { useSettingsStore } from '@renderer/store/useSettingsStore'
 import { useModelConfigsStore } from '@renderer/store/useModelConfigsStore'
 import { SETTINGS_TAB_EVENT, SETTING_FOCUS_EVENT } from '@renderer/service/ui-service'
 import { mainClient } from '@renderer/utils/main-client'
-import { SETTING_SETTINGS_TAB, SETTINGS_TAB_KEYS, type SettingsTabKey } from '@main/agent/types'
+import { SETTING_SETTINGS_TAB, SETTINGS_TAB_KEYS, type SettingsTabKey } from '@shared/app-config'
 
 const route = useRoute()
 const router = useRouter()
