@@ -5,6 +5,7 @@ import type { UpdateInfo, ProgressInfo } from 'electron-updater'
 import { db } from '../database'
 import { SETTING_AUTO_UPDATE_ENABLED } from '../agent/types'
 import { createLogger } from '../utils/log'
+import { releaseNotesToText } from '../utils/release-notes'
 import { rendererClient } from '../infra/render-client'
 import { notifyAgentFinished } from '../infra/notifier'
 
@@ -115,7 +116,9 @@ function extractReleaseNotes(info: UpdateInfo): string | undefined {
 function applyUpdateInfo(info: UpdateInfo): void {
   state.availableVersion = info.version
   state.releaseDate = info.releaseDate
-  state.releaseNotes = extractReleaseNotes(info)
+  // 说明不能原样交给渲染层：GitHub provider 读的是 releases.atom，<content> 是渲染好的 HTML，
+  // 直接塞进 <pre> 会显示成 <h2>工程</h2> 这样的标签。这里统一收敛成纯文本。
+  state.releaseNotes = releaseNotesToText(extractReleaseNotes(info))
 }
 
 /** 把 electron-updater 的原始错误转成对用户友好的文案。 */
