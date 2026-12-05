@@ -51,6 +51,8 @@ export interface ResizablePanelApi {
   reset: () => void
   nudge: (delta: number) => void
   setWidth: (value: number) => void
+  /** 只把渲染宽度夹回当前上限（窗口或周边面板变化时用），不覆盖用户偏好。 */
+  enforceWidth: () => void
 }
 
 export interface CollapsiblePanelApi {
@@ -60,7 +62,13 @@ export interface CollapsiblePanelApi {
 
 export function useResizablePanel(options: ResizablePanelOptions): ResizablePanelApi {
   const { storageKey, defaultWidth, min, invert = false } = options
-  const width = ref(readWidth(storageKey, defaultWidth))
+  /**
+   * 用户「想要的宽度」（持久化）与当前「能给的宽度」（渲染值）分开：
+   * 窗口临时变窄时只收渲染值，不能把偏好覆盖成窄值——否则窗口放大后
+   * 用户的 400px 侧栏会永久变成 200px。
+   */
+  const preferred = ref(readWidth(storageKey, defaultWidth))
+  const width = ref(preferred.value)
   const resizing = ref(false)
 
   function maxWidth(): number {
@@ -73,9 +81,15 @@ export function useResizablePanel(options: ResizablePanelOptions): ResizablePane
   }
 
   // 首次挂载就按当前窗口收一次，避免上次在大窗口留下的宽度撑破小窗口
-  width.value = clamp(width.value)
+  width.value = clamp(preferred.value)
+
+  /** 只夹渲染值，不动偏好（窗口/预览变化时调用）。 */
+  function enforceWidth(): void {
+    width.value = clamp(preferred.value)
+  }
 
   function persist(): void {
+    preferred.value = width.value
     try {
       localStorage.setItem(storageKey, String(Math.round(width.value)))
     } catch {
@@ -104,6 +118,10 @@ export function useResizablePanel(options: ResizablePanelOptions): ResizablePane
     if (event.button !== 0) return
     event.preventDefault()
 
+    const handle = event.currentTarget as HTMLElement | null
+    // 指针捕获：拖到窗口外再松手也能收到 pointerup，不依赖浏览器的隐式捕获
+    handle?.setPointerCapture(event.pointerId)
+
     const startX = event.clientX
     const startWidth = width.value
     let next = startWidth
@@ -128,6 +146,7 @@ export function useResizablePanel(options: ResizablePanelOptions): ResizablePane
       window.removeEventListener('pointermove', onMove)
       window.removeEventListener('pointerup', finish)
       window.removeEventListener('pointercancel', finish)
+      handle?.removeEventListener('lostpointercapture', finish)
       if (frame) {
         cancelAnimationFrame(frame)
         width.value = next
@@ -136,11 +155,15 @@ export function useResizablePanel(options: ResizablePanelOptions): ResizablePane
       document.body.style.cursor = prevCursor
       document.body.style.userSelect = prevSelect
       persist()
+      activeFinish = null
     }
+    activeFinish = finish
 
     window.addEventListener('pointermove', onMove)
     window.addEventListener('pointerup', finish)
     window.addEventListener('pointercancel', finish)
+    // 浏览器收回捕获（指针被系统抢走、元素被移除）也要走同一条收尾
+    handle?.addEventListener('lostpointercapture', finish)
   }
 
   /** 键盘调整（把手上的 keydown）。 */
@@ -153,15 +176,18 @@ export function useResizablePanel(options: ResizablePanelOptions): ResizablePane
   }
 
   function onWindowResize(): void {
-    const clamped = clamp(width.value)
-    if (clamped !== width.value) {
-      width.value = clamped
-      persist()
-    }
+    // 只收渲染值：窗口恢复后要能回到用户拖出来的宽度
+    enforceWidth()
   }
 
+  /** 拖拽中的收尾函数：组件卸载时若还在拖，必须先把监听器与 body 样式还原。 */
+  let activeFinish: (() => void) | null = null
+
   onMounted(() => window.addEventListener('resize', onWindowResize))
-  onBeforeUnmount(() => window.removeEventListener('resize', onWindowResize))
+  onBeforeUnmount(() => {
+    window.removeEventListener('resize', onWindowResize)
+    activeFinish?.()
+  })
 
   // 外部改动（另一窗口拖拽）不自动同步：宽度是窗口级偏好，避免拖这边那边跟着跳
   const widthPx = computed(() => `${Math.round(width.value)}px`)
@@ -176,7 +202,8 @@ export function useResizablePanel(options: ResizablePanelOptions): ResizablePane
     onKeydown,
     reset,
     nudge,
-    setWidth
+    setWidth,
+    enforceWidth
   }
 }
 

@@ -17,6 +17,7 @@ import { formatDuration } from '@renderer/utils/duration'
 import { useNowTicker } from '@renderer/composables/useNowTicker'
 import { useStickToBottomPause } from '@renderer/composables/useStickToBottomPause'
 import ToolCallCard from './ToolCallCard.vue'
+import { initialFold, nextFold, type FoldState } from './toolCardFold'
 import type { ProcessItem } from './processTypes'
 
 /**
@@ -85,11 +86,12 @@ const timeRange = computed<{ from: number; to: number | null } | null>(() => {
 
 const now = useNowTicker(() => active.value)
 
-/** 总耗时：运行中实时增长，结束后固定。 */
+/** 总耗时：运行中实时增长（即便前一步已有 endedAt），结束后固定。 */
 const durationText = computed(() => {
   const r = timeRange.value
   if (!r) return ''
-  const end = r.to ?? (active.value ? now.value : null)
+  // 不能用 `r.to ?? now`：组里第一步结束后 to 就非空，后续步还在跑时耗时会停住
+  const end = active.value ? now.value : r.to
   if (end === null) return ''
   return formatDuration(Math.max(0, end - r.from))
 })
@@ -99,15 +101,16 @@ const durationText = computed(() => {
 const currentAction = computed(() => {
   if (!active.value) return ''
   const pending = toolItems.value.find((i) => props.statuses[i.call.id]?.status === 'pending')
-  if (pending) return describe(pending.call)
+  if (pending) return describeStep(pending.call)
   for (let i = toolItems.value.length - 1; i >= 0; i--) {
     const item = toolItems.value[i]
-    if (props.statuses[item.call.id]?.status === 'running') return describe(item.call)
+    if (props.statuses[item.call.id]?.status === 'running') return describeStep(item.call)
   }
   return ''
 })
 
-function describe(call: { name: string; arguments?: Record<string, unknown> }): string {
+/** 一步的「人话」描述：模型给了 reason 就用它，否则退回参数摘要。 */
+function describeStep(call: { name: string; arguments?: Record<string, unknown> }): string {
   const reason = call.arguments?.reason
   if (typeof reason === 'string' && reason.trim()) return reason.trim()
   return summarizeToolArgs(call.name, call.arguments ?? {})
@@ -153,30 +156,36 @@ const headIconColor = computed(() => {
 const spinning = computed(() => runningCount.value > 0)
 
 /**
- * 展开状态：运行中自动展开（看得见每一步在动），结束自动收起成一行；
- * 有失败则结束后仍保持展开（异常不折叠）。用户手动点过后以用户为准。
+ * 展开状态与工具卡片共用同一套规则（见 toolCardFold.ts），不再各写一份：
+ * 运行中自动展开、结束收回「自动展开的那次」、用户点过以用户为准。
+ *
+ * 唯一差别是「失败不折叠」：组内有失败时结束也保持展开——它承载的是异常，
+ * 折进摘要里等于把错误藏起来；工具卡片是「行上仍有红色失败标记」，可以收起。
  */
-const expanded = ref(false)
-let userToggled = false
-watch(
-  active,
-  (on, prev) => {
-    // immediate 时 prev 为 undefined：新挂载就已运行中的组（流式进行中切回会话）也要展开
-    if (on && !prev) {
-      expanded.value = true
-      userToggled = false
-    } else if (!on && prev) {
-      expanded.value = hasError.value
-      userToggled = false
-    }
-  },
-  { immediate: true }
-)
+const fold = ref<FoldState>(initialFold())
+const expanded = computed(() => fold.value.expanded)
+/** 折叠区是否可展开：有过程项即可（单步也允许看参数与结果）。 */
+const canExpand = computed(() => props.items.length > 0)
+
+// 失败（含历史会话里的失败组）：进入版面就展开，且之后不再被自动规则收回
 watch(
   hasError,
   (err) => {
-    // 运行中才失败：保持展开，让人立刻看到哪一步红了
-    if (err && !userToggled) expanded.value = true
+    if (err) fold.value = nextFold(fold.value, { type: 'error-live' })
+  },
+  { immediate: true }
+)
+
+watch(
+  active,
+  (on, prev) => {
+    if (on) {
+      // immediate 时 prev 为 undefined：挂载即运行中（流式进行中切回会话）也要展开
+      fold.value = nextFold(fold.value, { type: 'stream' })
+      return
+    }
+    // 结束：只收回自动展开；失败组保持展开
+    if (prev && !hasError.value) fold.value = nextFold(fold.value, { type: 'turn-idle' })
   },
   { immediate: true }
 )
@@ -184,17 +193,26 @@ watch(
 function toggle(): void {
   // 切换前解除粘底：展开高度变化不应被当作流式增长而强制滚底
   pauseStick?.()
-  userToggled = true
-  expanded.value = !expanded.value
+  fold.value = nextFold(fold.value, { type: 'toggle', canExpand: canExpand.value })
 }
 
-/** 思考行的展开集合（同一条消息里可能有多段思考）。 */
-const openThinking = ref<Set<number>>(new Set())
+/**
+ * 思考行的展开集合（同一条消息里可能有多段思考）。
+ * 用「下标 + 内容指纹」作键：aggregate 会随流式增量重建 items，只按下标存会在
+ * 前面插入新思考块时把展开态错位到另一段文字上；内容变了就退回收起，是安全方向。
+ */
+const openThinking = ref<Set<string>>(new Set())
+function thinkingKey(index: number): string {
+  const item = props.items[index]
+  const text = item?.kind === 'thinking' ? item.text : ''
+  return `${index}:${text.length}:${text.slice(0, 16)}`
+}
 function toggleThinking(index: number): void {
   pauseStick?.()
+  const key = thinkingKey(index)
   const next = new Set(openThinking.value)
-  if (next.has(index)) next.delete(index)
-  else next.add(index)
+  if (next.has(key)) next.delete(key)
+  else next.add(key)
   openThinking.value = next
 }
 </script>
@@ -244,7 +262,7 @@ function toggleThinking(index: number): void {
           <button
             type="button"
             class="activity__row activity__row--think"
-            :aria-expanded="openThinking.has(i)"
+            :aria-expanded="openThinking.has(thinkingKey(i))"
             @click="toggleThinking(i)"
           >
             <NIcon
@@ -260,11 +278,13 @@ function toggleThinking(index: number): void {
             </span>
             <span class="activity__think-meta">{{ item.text.length }} 字</span>
             <NIcon class="activity__chevron" :size="12">
-              <ChevronUpOutline v-if="openThinking.has(i)" />
+              <ChevronUpOutline v-if="openThinking.has(thinkingKey(i))" />
               <ChevronDownOutline v-else />
             </NIcon>
           </button>
-          <div v-if="openThinking.has(i)" class="activity__think-body">{{ item.text }}</div>
+          <div v-if="openThinking.has(thinkingKey(i))" class="activity__think-body">
+            {{ item.text }}
+          </div>
         </div>
         <ToolCallCard
           v-else-if="item.kind === 'tool'"

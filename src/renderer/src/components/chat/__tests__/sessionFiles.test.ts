@@ -71,6 +71,24 @@ describe('aggregateSessionFiles', () => {
     expect(out[0].name).toBe('note.md')
   })
 
+  it('输入乱序时仍按 createdAt 判定：新建取最早一条、大小/状态取最新一条', () => {
+    const out = aggregateSessionFiles([
+      rec('/w/a.md', 2, { bytes: 20 }),
+      rec('/w/a.md', 1, { created: true, bytes: 10 })
+    ])
+    expect(out[0]).toMatchObject({ created: true, changes: 2, bytes: 20, lastAt: 2 })
+  })
+
+  it('skipped 记录不参与新建判定（读原文件失败也会拿到 created）', () => {
+    const out = aggregateSessionFiles([rec('/w/bin.dat', 1, { created: true, status: 'skipped' })])
+    expect(out[0].created).toBe(false)
+  })
+
+  it('读文件失败但实际新建（applied）仍算新建', () => {
+    const out = aggregateSessionFiles([rec('/w/x.txt', 1, { created: true })])
+    expect(out[0].created).toBe(true)
+  })
+
   it('多次改动后 lastAt 取最后一条，排序按最后改动时间', () => {
     const out = aggregateSessionFiles([
       rec('/w/a.txt', 10),

@@ -1,5 +1,13 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, watch, type ComponentPublicInstance } from 'vue'
+import {
+  computed,
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  watch,
+  type ComponentPublicInstance
+} from 'vue'
 import { NIcon, NScrollbar } from 'naive-ui'
 import { ChevronDownOutline } from '@vicons/ionicons5'
 import type { AgentMessage } from '@earendil-works/pi-agent-core'
@@ -33,6 +41,16 @@ const props = defineProps<{
 const emit = defineEmits<{ send: [text: string]; regenerate: [] }>()
 const chatStore = useChatStore()
 const settingsStore = useSettingsStore()
+
+/**
+ * 「消息行」选择器：普通消息行的根是 `.row`，简约模式的工作条是 `.message-list__turn`，
+ * 两者都带 `data-mid`。滚动锚点、提问导航跳转、搜索定位全靠它找行——
+ * 只写 `.row[data-mid]` 会让简约模式下命中被折叠的中间步时静默失效。
+ */
+const MID_ROWS = '.row[data-mid], .message-list__turn[data-mid]'
+function midRowSelector(mid: number | string): string {
+  return `.row[data-mid="${mid}"], .message-list__turn[data-mid="${mid}"]`
+}
 
 // 文件撤销状态：进入会话时拉取该会话的文件变更全量（工具卡片撤销按钮的状态源）；
 // 之后的增量经 agentEvent.onFileChanges 推送合并，跨重启状态仍准确。
@@ -209,7 +227,7 @@ function isFoldableStep(list: LayoutItem[], index: number): boolean {
     blocks.some(
       (b) =>
         b.type === 'toolCall' &&
-        (b.name === 'write_file' || b.name === 'edit_file' || b.name === 'multi_edit')
+        (b.name === 'write_file' || b.name === 'edit_file' || b.name === 'download')
     )
   ) {
     return false
@@ -231,7 +249,7 @@ function isFoldableStep(list: LayoutItem[], index: number): boolean {
 
 /**
  * 右边缘提问导航的数据源：取本轮布局里所有 user 消息（DB id + 拍平后的首段文本）。
- * 文本只作列表摘要，完整内容仍在正文里，所以截断到 200 字足够（渲染层再单行省略）。
+ * 文本只作列表摘要，完整内容仍在正文里，所以截到 80 字足够（渲染层再单行省略）。
  */
 function outlineText(content: unknown): string {
   const raw = extractUserText(content).replace(/\s+/g, ' ').trim()
@@ -322,6 +340,8 @@ const contentEl = ref<HTMLElement | null>(null)
 const isNearBottom = ref(true)
 /** 滚动区是否可滚（超过一屏）：提问导航只在长会话出现，短会话不占右边缘 */
 const scrollOverflows = ref(false)
+/** 出现提问导航所需的最小溢出量：再多就值得给定位入口，再少一屏基本装得下。 */
+const OUTLINE_MIN_OVERFLOW_PX = 160
 /** 当前视口顶部所在的提问（右边缘导航高亮项）。 */
 const activeOutlineMid = ref<number | null>(null)
 // 切会话清空导航态：旧会话的高亮/溢出结论对新会话无意义，等新的滚动与尺寸数据重算
@@ -363,6 +383,20 @@ function updateNearBottom(el: HTMLElement): void {
 }
 
 /**
+ * 视口尺寸变化后重算两个「相对视口」的判断。
+ *
+ * 它们原先只由内容 ResizeObserver 驱动，而窗口变高/变矮时内容高度不变、RO 不触发：
+ * 窗口拉大后内容已经装得下，导航仍占着 44px 槽位；窗口拉矮后用户已离开底部，
+ * 却仍被判为「贴底跟随」，下一条消息会把视口猛拉到底。
+ */
+function syncViewportMetrics(): void {
+  const el = scrollRef.value
+  if (!el) return
+  scrollOverflows.value = el.scrollHeight - el.clientHeight > OUTLINE_MIN_OVERFLOW_PX
+  updateNearBottom(el)
+}
+
+/**
  * 计算「当前阅读位置落在第几个提问」：取视口顶部下方最近的一条 user 行
  * （顶部留 96px 余量，避免刚滚过提问行时就开始高亮下一段）。
  * 用 rAF 合并滚动期间的重复调用。
@@ -389,11 +423,24 @@ function updateOutlineActive(): void {
   })
 }
 
+/** 定位高亮：同屏只亮一处；定时器共享一个，重复定位时不叠加、卸载时能清掉。
+ *  时长与 CSS 的 row--flash 动画（1.8s）对齐。 */
+let flashTimer = 0
+function flashRow(el: HTMLElement, row: HTMLElement): void {
+  el.querySelectorAll('.row--flash').forEach((r) => r.classList.remove('row--flash'))
+  row.classList.add('row--flash')
+  if (flashTimer) clearTimeout(flashTimer)
+  flashTimer = window.setTimeout(() => {
+    flashTimer = 0
+    row.classList.remove('row--flash')
+  }, 1800)
+}
+
 /** 提问导航跳转：把目标提问行滚到顶部（留 24px 呼吸），并闪一下定位。 */
 function jumpToOutline(mid: number): void {
   const el = scrollRef.value
   if (!el) return
-  const row = el.querySelector<HTMLElement>(`.row[data-mid="${mid}"]`)
+  const row = el.querySelector<HTMLElement>(midRowSelector(mid))
   if (!row) return
   const offset = row.getBoundingClientRect().top - el.getBoundingClientRect().top
   const top = el.scrollTop + offset - 24
@@ -403,8 +450,7 @@ function jumpToOutline(mid: number): void {
   el.scrollTo({ top: Math.max(0, top), behavior: 'smooth' })
   updateNearBottom(el)
   activeOutlineMid.value = mid
-  row.classList.add('row--flash')
-  window.setTimeout(() => row.classList.remove('row--flash'), 1600)
+  flashRow(el, row)
 }
 
 /** 滚动位置变化后同步粘底跟随状态（近底则跟随，上滚则解除）。 */
@@ -479,8 +525,8 @@ function openSettleWindow(el: HTMLElement, anchor: { mid: number; offset: number
 function applyContentResize(): void {
   const el = scrollRef.value
   if (!el) return
-  // 溢出量超过约 1/6 屏才算「长会话」：提问导航只在需要定位时出现
-  const overflows = el.scrollHeight - el.clientHeight > 160
+  // 溢出量足够多才算「长会话」：提问导航只在需要定位时出现
+  const overflows = el.scrollHeight - el.clientHeight > OUTLINE_MIN_OVERFLOW_PX
   if (scrollOverflows.value !== overflows) scrollOverflows.value = overflows
   updateOutlineActive()
   if (stick) {
@@ -650,7 +696,7 @@ watch(
 /** 视口顶部第一条「底部未滚出视口」的消息行作为滚动锚点；offset 为该行顶部相对视口顶部的距离（可为负）。 */
 function captureScrollAnchor(el: HTMLElement): { mid: number; offset: number } | null {
   const viewportTop = el.getBoundingClientRect().top
-  for (const row of el.querySelectorAll<HTMLElement>('.row[data-mid]')) {
+  for (const row of el.querySelectorAll<HTMLElement>(MID_ROWS)) {
     if (row.getBoundingClientRect().bottom > viewportTop) {
       const mid = Number(row.dataset.mid)
       if (Number.isFinite(mid))
@@ -662,7 +708,7 @@ function captureScrollAnchor(el: HTMLElement): { mid: number; offset: number } |
 
 /** 把锚点消息行恢复到「行顶 = 视口顶 + offset」；消息不在当前加载窗口时返回 false。 */
 function restoreScrollAnchor(el: HTMLElement, anchor: { mid: number; offset: number }): boolean {
-  const row = el.querySelector<HTMLElement>(`.row[data-mid="${anchor.mid}"]`)
+  const row = el.querySelector<HTMLElement>(midRowSelector(anchor.mid))
   if (!row) return false
   const viewportTop = el.getBoundingClientRect().top
   el.scrollTop += row.getBoundingClientRect().top - viewportTop - anchor.offset
@@ -729,6 +775,8 @@ watch(
   { flush: 'post' }
 )
 
+onMounted(() => window.addEventListener('resize', syncViewportMetrics))
+
 onBeforeUnmount(() => {
   // 路由离开（如切到设置页）前保存当前会话滚动锚点，返回聊天页时可恢复
   saveCurrentAnchor(props.sessionId)
@@ -741,6 +789,11 @@ onBeforeUnmount(() => {
   sentinelObserver?.disconnect()
   sentinelObserver = null
   if (stickRaf) cancelAnimationFrame(stickRaf)
+  if (outlineRaf) cancelAnimationFrame(outlineRaf)
+  outlineRaf = 0
+  if (flashTimer) clearTimeout(flashTimer)
+  flashTimer = 0
+  window.removeEventListener('resize', syncViewportMetrics)
 })
 
 async function loadOlder(): Promise<void> {
@@ -806,7 +859,7 @@ watch(
           ? (host.anchorId ?? targetId)
           : ((host.message as { id?: number }).id ?? targetId)
     }
-    const row = scroll.querySelector<HTMLElement>(`.row[data-mid="${anchorId}"]`)
+    const row = scroll.querySelector<HTMLElement>(midRowSelector(anchorId))
     if (row) {
       const scrollRect = scroll.getBoundingClientRect()
       const rowRect = row.getBoundingClientRect()
@@ -819,8 +872,7 @@ watch(
       stopStick()
       settleAnchor = null
       updateNearBottom(scroll)
-      row.classList.add('row--flash')
-      window.setTimeout(() => row.classList.remove('row--flash'), 1800)
+      flashRow(scroll, row)
     }
     chatStore.clearPendingJump()
   },

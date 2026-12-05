@@ -54,6 +54,14 @@ describe('isPathInside', () => {
   it('POSIX 路径大小写敏感（不误判）', () => {
     expect(isPathInside('/work/demo/Output/a.docx', '/work/demo/output')).toBe(false)
   })
+
+  it('折叠 .. 后再比较：不能靠 ../ 跳出产物目录', () => {
+    expect(isPathInside('/work/demo/output/../../../.ssh/id_rsa', '/work/demo/output')).toBe(false)
+    expect(isPathInside('/work/demo/output/sub/../a.md', '/work/demo/output')).toBe(true)
+    // 词法折叠不能让根目录被弹掉
+    expect(isPathInside('/../etc/passwd', '/work/demo/output')).toBe(false)
+    expect(isPathInside('/work/demo/output/../output/x.md', '/work/demo/output')).toBe(true)
+  })
 })
 
 describe('isArtifactPath', () => {

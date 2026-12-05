@@ -11,6 +11,7 @@ import {
 } from '@vicons/ionicons5'
 import { usePreviewStore } from '@renderer/store/usePreviewStore'
 import { useArtifactStore } from '@renderer/store/useArtifactStore'
+import { PREVIEW_MIN_WIDTH, previewMaxWidthFor } from '@renderer/utils/layout'
 import PanelSplitter from '@renderer/components/layout/PanelSplitter.vue'
 import { useResizablePanel } from '@renderer/composables/useResizablePanel'
 import { mainClient } from '@renderer/utils/main-client'
@@ -43,6 +44,17 @@ const isImage = computed(() => info.value?.kind === 'image')
  * 面板宽度：可拖 320px–窗口 55%（上限 760），双击复位到 560。
  * 把手在面板左边缘，往左拖变宽（invert）。
  */
+
+/**
+ * 面板最大宽度：窗口 55% 与上限 760 取小，并且必须给左侧留出
+ * 「会话栏最小 + 分隔条 + 聊天主区保底」——只按 55% 算时，1024–1180 的窗口
+ * 一开预览就会把聊天区压到 360px 以下、输入框工具条被面板盖住。
+ * 窗口极窄时仍保底 320（此时预览已切覆盖式抽屉，不再挤压主区）。
+ */
+function previewMaxWidth(): number {
+  return previewMaxWidthFor(window.innerWidth)
+}
+
 const {
   width: panelWidth,
   widthPx: panelWidthPx,
@@ -51,12 +63,13 @@ const {
   onKeydown: onPanelKeydown,
   reset: resetPanelWidth,
   maxWidth: panelMaxWidth,
-  setWidth: setPanelWidth
+  setWidth: setPanelWidth,
+  enforceWidth: enforcePanelWidth
 } = useResizablePanel({
   storageKey: 'ui.previewWidth',
   defaultWidth: 560,
-  min: 320,
-  max: () => Math.min(760, Math.max(320, window.innerWidth * 0.55)),
+  min: PREVIEW_MIN_WIDTH,
+  max: previewMaxWidth,
   invert: true
 })
 
@@ -75,6 +88,25 @@ function togglePanelExpanded(): void {
 watch(panelWidth, (w) => {
   if (panelExpanded.value && w < panelMaxWidth() - 8) panelExpanded.value = false
 })
+
+// 打开面板时按当前窗口收一次：上次在大窗口留下的 560/760 会直接压垮 1024 的聊天区，
+// 而「打开」不触发 window.resize，不主动夹一次就永远等不到。
+watch(
+  () => store.visible,
+  (visible) => {
+    if (visible) enforcePanelWidth()
+  }
+)
+
+// 把当前宽度共享给布局：侧栏上限与聊天主区保底都要扣掉预览占位，
+// 否则窄窗口下「侧栏 + 预览」会把聊天区压到不可用（面板自身仍是宽度唯一来源）。
+watch(
+  panelWidth,
+  (w) => {
+    store.setPanelWidth(Math.round(w))
+  },
+  { immediate: true }
+)
 /** 「原始大小」时的显式像素尺寸：SVG 只有 viewBox 时浏览器会按可用宽度铺满，需要主进程给的固有尺寸。 */
 const imageActualStyle = computed(() => {
   if (!imageActualSize.value) return undefined

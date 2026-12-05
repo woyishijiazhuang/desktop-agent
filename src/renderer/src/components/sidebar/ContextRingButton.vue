@@ -342,17 +342,18 @@ onBeforeUnmount(() => {
 .ctx-chip:hover:not(:disabled) .ctx-chip__icon {
   color: var(--text-2);
 }
+/* 状态色走主题 token：写死浅色 hex 在暗色底上对比度不足（恰是最需要看清的时候） */
 .ctx-chip.ctx-ring--warn .ctx-chip__icon {
-  color: #f59e0b;
+  color: var(--warning);
 }
 .ctx-chip.ctx-ring--danger .ctx-chip__icon {
-  color: #ef4444;
+  color: var(--error);
 }
 .ctx-chip.ctx-ring--warn {
-  color: #b45309;
+  color: var(--warning);
 }
 .ctx-chip.ctx-ring--danger {
-  color: #dc2626;
+  color: var(--error);
 }
 
 .ctx-detail {

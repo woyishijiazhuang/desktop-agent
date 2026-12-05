@@ -13,6 +13,7 @@ import {
   ChevronUpOutline
 } from '@vicons/ionicons5'
 import type { ToolCall, ToolResultMessage } from '@earendil-works/pi-ai'
+import { basenameOf } from '@shared/artifacts'
 import type { ToolStatus } from '@renderer/store/useChatStore'
 import { useChatStore } from '@renderer/store/useChatStore'
 import { useFileHistoryStore } from '@renderer/store/useFileHistoryStore'
@@ -125,10 +126,7 @@ const previewStore = usePreviewStore()
 /** 可预览的产物路径：write_file / edit_file 的文件变更记录里带着真实路径。 */
 const previewPath = computed<string | null>(() => undoItem.value?.path ?? null)
 /** 文件名（title 用完整路径太长，悬停提示里带名字就够）。 */
-const previewName = computed<string>(() => {
-  const path = previewPath.value
-  return path ? path.split(/[\\/]/).pop() || path : ''
-})
+const previewName = computed<string>(() => (previewPath.value ? basenameOf(previewPath.value) : ''))
 
 /** 撤销后 / 不可撤销的状态标签文案（原因经原生 title 提示）。 */
 const undoStateText = computed(() => {
@@ -290,8 +288,12 @@ watch(streamText, () => {
 
 const canExpand = computed(() => hasArgs.value || hasResult.value || isStreaming.value)
 
-/** 本轮进行中失败 → 展开；本轮结束 → 收回自动展开的那些。 */
-const liveError = computed(() => props.status?.status === 'error' && turnBusy.value)
+/** 本轮进行中失败 → 展开；本轮结束 → 收回自动展开的那些。
+ *  必须带 `endedAt`：历史消息的失败状态由 DB 推导、没有时间戳，若只看全局 isBusy，
+ *  用户发下一条消息时所有陈年失败卡会被一起撑开、这一轮结束又收回（每轮闪一次）。 */
+const liveError = computed(
+  () => props.status?.status === 'error' && !!props.status.endedAt && turnBusy.value
+)
 watch(
   liveError,
   (on) => {

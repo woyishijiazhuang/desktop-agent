@@ -1,3 +1,5 @@
+import { basenameOf } from '@shared/artifacts'
+
 /**
  * 会话文件统计的纯函数：把「一次工具调用一条」的文件变更记录收敛成「一个文件一条」。
  *
@@ -36,9 +38,20 @@ export interface SessionFileEntry {
 }
 
 /**
- * 按路径聚合变更记录（输入顺序即记录先后，通常是 logId 升序）。
- * 同名文件的多次写入合并为一条：新建取首次记录、次数累加、其余字段取最新；
- * 结果按最近变更时间倒序，最近动过的排前面。
+ * 一条记录是否算「新建」：写入前文件不存在，且不是被跳过快照的（skipped 时
+ * beforeHash 为 null 也可能只是读原文件失败，不能据此断定文件不存在）。
+ */
+function isNewFile(item: FileChangeLike): boolean {
+  return item.created && item.status !== 'skipped'
+}
+
+/**
+ * 按路径聚合变更记录（输入顺序无关，按 createdAt 判定先后）。
+ * 同名文件的多次写入合并为一条：新建取最早一条记录、次数累加、
+ * 大小/状态/时间取最新一条；结果按最近变更时间倒序。
+ *
+ * 不能依赖迭代顺序：store 里的 Map 按「到达顺序」写入，增量推送可能先于
+ * 全量加载到达，旧记录会排在后面。
  */
 export function aggregateSessionFiles(items: Iterable<FileChangeLike>): SessionFileEntry[] {
   const byPath = new Map<string, SessionFileEntry>()
@@ -47,8 +60,8 @@ export function aggregateSessionFiles(items: Iterable<FileChangeLike>): SessionF
     if (!prev) {
       byPath.set(item.path, {
         path: item.path,
-        name: item.path.split(/[\\/]/).pop() || item.path,
-        created: item.created,
+        name: basenameOf(item.path),
+        created: isNewFile(item),
         changes: 1,
         bytes: item.bytes,
         lastAt: item.createdAt,
@@ -56,10 +69,14 @@ export function aggregateSessionFiles(items: Iterable<FileChangeLike>): SessionF
       })
       continue
     }
+    // 更早的记录 → 修正「新建」判定（首次写入才算新建），其余字段仍是新记录说了算
+    if (item.createdAt < prev.lastAt) prev.created = isNewFile(item)
     prev.changes += 1
-    prev.bytes = item.bytes
-    prev.lastAt = item.createdAt
-    prev.status = item.status
+    if (item.createdAt >= prev.lastAt) {
+      prev.bytes = item.bytes
+      prev.status = item.status
+      prev.lastAt = item.createdAt
+    }
   }
   return [...byPath.values()].sort((a, b) => b.lastAt - a.lastAt)
 }

@@ -30,9 +30,32 @@ function isWindowsStyle(path: string): boolean {
   return /^[a-zA-Z]:\//.test(path) || path.startsWith('//')
 }
 
-/** 比较用的键：Windows 风格统一小写，避免大小写差异导致重复卡片。 */
+/**
+ * 词法折叠 `.` / `..`（只用于「是否位于目录内」的比较，不改展示路径）。
+ *
+ * 必须先折叠再比前缀：`<workdir>/output/../../../.ssh/id_rsa` 按原串 startsWith
+ * 会被判成产物，于是模型只要在回复里写这么一个 `file://` 链接，消息下方就会出现
+ * 一张指向任意本地文件的产物卡片，点开即由主进程读取渲染。
+ * 前导 `/`、`//`（UNC）单独保留，避免把根或主机名折叠掉。
+ */
+function collapseDotSegments(path: string): string {
+  if (!path.includes('/.')) return path
+  const prefix = path.startsWith('//') ? '//' : path.startsWith('/') ? '/' : ''
+  const out: string[] = []
+  for (const seg of path.slice(prefix.length).split('/')) {
+    if (!seg || seg === '.') continue
+    if (seg === '..') {
+      out.pop()
+      continue
+    }
+    out.push(seg)
+  }
+  return prefix + out.join('/')
+}
+
+/** 比较用的键：先折叠 `.`/`..`，Windows 风格统一小写，避免大小写差异导致重复卡片。 */
 function comparable(path: string): string {
-  const normalized = normalizeLocalPath(path)
+  const normalized = collapseDotSegments(normalizeLocalPath(path))
   return isWindowsStyle(normalized) ? normalized.toLowerCase() : normalized
 }
 
@@ -168,4 +191,12 @@ export function sameFileInfo(
     a.modifiedAt === b.modifiedAt &&
     a.name === b.name
   )
+}
+
+/**
+ * 路径末段（文件名）：兼容 Windows 反斜杠；没有分隔符时原样返回。
+ * 同一条规则散在工具摘要、卡片标题、会话文件清单三处，统一在这里。
+ */
+export function basenameOf(path: string): string {
+  return path.split(/[\\/]/).pop() || path
 }

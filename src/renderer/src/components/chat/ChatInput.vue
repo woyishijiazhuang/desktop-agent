@@ -160,6 +160,16 @@ const { dragOver, onDrop, onPaste, onFileInputChange, removeAttachment } = useAt
   message
 })
 
+/**
+ * 拖拽离开：指针在输入框内部移动（从内边距移进 textarea）也会触发根节点的
+ * dragleave，直接熄灭高亮会让拖拽框持续闪烁。只有真正离开根节点才熄灭。
+ */
+function onDragLeave(event: DragEvent): void {
+  const root = event.currentTarget as HTMLElement | null
+  const to = event.relatedTarget as Node | null
+  if (!root || !to || !root.contains(to)) dragOver.value = false
+}
+
 // ---- 技能选择（单次生效：发送后清空） ----
 /** 已安装技能列表（打开下拉时刷新）。 */
 const installedSkills = ref<InstalledSkill[]>([])
@@ -370,31 +380,9 @@ function onKeydown(e: KeyboardEvent): void {
     class="composer"
     :class="{ 'composer--busy': isBusy, 'composer--dragover': dragOver }"
     @dragover.prevent="dragOver = true"
-    @dragleave.prevent="dragOver = false"
+    @dragleave="onDragLeave"
     @drop="onDrop"
   >
-    <!-- 待发送附件预览：图片缩略图 / 文本文件 chip，可单独移除 -->
-    <div v-if="attachments.length > 0" class="composer__attachments">
-      <div v-for="att in attachments" :key="att.id" class="composer__attachment">
-        <img
-          v-if="att.kind === 'image' && att.dataUrl"
-          :src="att.dataUrl"
-          class="composer__attachment-img"
-          alt=""
-        />
-        <NIcon v-else class="composer__attachment-icon"><DocumentTextOutline /></NIcon>
-        <span class="composer__attachment-name" :title="att.name">{{ att.name }}</span>
-        <button
-          class="composer__attachment-remove"
-          type="button"
-          title="移除附件"
-          @click="removeAttachment(att.id)"
-        >
-          <NIcon :size="12"><CloseOutline /></NIcon>
-        </button>
-      </div>
-    </div>
-
     <!-- 待发送附件预览：图片缩略图 / 文本文件 chip，可单独移除 -->
     <div v-if="attachments.length > 0" class="composer__attachments">
       <div v-for="att in attachments" :key="att.id" class="composer__attachment">
@@ -587,7 +575,7 @@ function onKeydown(e: KeyboardEvent): void {
           quaternary
           circle
           size="small"
-          class="composer__density"
+          class="composer__display-mode"
           :title="
             compactDisplay
               ? '当前：简约展示（过程折叠成工作摘要）· 点击切换为详细'
@@ -934,6 +922,31 @@ function onKeydown(e: KeyboardEvent): void {
     display: none;
   }
 }
+/* 极窄主区（<420px，多出现在窗口很窄 + 侧栏未折叠时）：再让一档，
+   否则引擎胶囊里各控件的最小宽度之和会把工具条顶出输入框。
+   只隐藏可从输入框本身看出的字数，不隐藏任何可操作控件。 */
+@container chat-main (max-width: 420px) {
+  .composer__count {
+    display: none;
+  }
+  .composer__actions {
+    gap: 2px;
+    margin-left: 0;
+  }
+  .composer__thinking-level {
+    width: 54px;
+  }
+  .composer__model {
+    width: 88px;
+    min-width: 72px;
+  }
+  .composer__voice-status {
+    max-width: 88px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
 /* 忙碌时仅阻断点击，不改外观（不加禁用态样式） */
 .composer__control--locked {
   pointer-events: none;
@@ -951,11 +964,6 @@ function onKeydown(e: KeyboardEvent): void {
   /* 聚焦背景 = 输入框自身背景（任何主题都不变色），无外发光 */
   --n-color-focus: var(--n-color) !important;
   --n-box-shadow-focus: none !important;
-}
-.composer__model :deep(.n-base-selection-label),
-.composer__thinking-level :deep(.n-base-selection-label) {
-  /* naive 的 label 自带不透明底色，放在胶囊里会显出一块白斑，抹掉后胶囊才是一整颗 */
-  background-color: transparent !important;
 }
 .composer__model :deep(.n-base-selection-label),
 .composer__thinking-level :deep(.n-base-selection-label) {
@@ -989,11 +997,11 @@ function onKeydown(e: KeyboardEvent): void {
   margin-left: 4px;
 }
 /* 视图切换（简约/详细）：阅读偏好，与输入控件分隔，尺寸同工具按钮 */
-.composer__density {
+.composer__display-mode {
   --n-size: 28px;
   color: var(--text-3);
 }
-.composer__density:hover {
+.composer__display-mode:hover {
   color: var(--primary);
 }
 .composer__count {

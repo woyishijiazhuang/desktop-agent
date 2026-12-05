@@ -405,10 +405,14 @@ export const appSettingsTool: AgentTool<typeof appSettingsParams, { changed: num
       }
 
       if (p.action === 'get') {
-        const keys = p.keys?.length ? p.keys : WRITABLE.map((w) => w.key)
-        const lines = keys.map((k) => {
+        const requested = p.keys?.length ? p.keys : WRITABLE.map((w) => w.key)
+        // 只读白名单内的键：schema/set 的可达范围必须与 get 一致。
+        // 否则一次 get 就能读到 agent.env 这类明文凭据（它会进工具结果 → 消息历史 → 下一轮上下文），
+        // 而确认卡只显示键名，用户没法判断会读出什么。
+        const lines = requested.map((k) => {
           const spec = findWritable(k)
-          return `${k}${spec ? `（${spec.label}）` : ''} = ${previewValue(db.getSetting(k as SettingKey))}`
+          if (!spec) return `${k} = （不可读取：不在可写白名单内）`
+          return `${k}（${spec.label}） = ${previewValue(db.getSetting(spec.key))}`
         })
         return {
           content: [{ type: 'text', text: lines.join('\n') }],

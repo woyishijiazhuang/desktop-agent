@@ -1,5 +1,6 @@
 import type { ToolResultMessage } from '@earendil-works/pi-ai'
 import { extractMessageText } from '@shared/message-text'
+import { basenameOf } from '@shared/artifacts'
 
 /**
  * 工具结果摘要（ToolCallCard / 孤儿结果卡共用）。
@@ -43,10 +44,6 @@ function countLines(s: string): number {
   return s ? s.split('\n').length : 0
 }
 
-function basename(p: string): string {
-  return p.split(/[\\/]/).pop() ?? p
-}
-
 /**
  * 生成工具结果的一行摘要。
  * 优先用各内置工具 details 的结构化信息（退出码 / 字节 / 条数），
@@ -78,7 +75,7 @@ export function summarizeToolResult(
       const bytes = details.bytes as number | undefined
       const image = details.image === true
       s = path
-        ? `已读取 ${basename(path)}${image ? '（图片）' : typeof bytes === 'number' ? `（${fmtBytes(bytes)}）` : ''}`
+        ? `已读取 ${basenameOf(path)}${image ? '（图片）' : typeof bytes === 'number' ? `（${fmtBytes(bytes)}）` : ''}`
         : null
       break
     }
@@ -86,7 +83,7 @@ export function summarizeToolResult(
       const path = details.path as string | undefined
       const bytes = details.bytes as number | undefined
       s = path
-        ? `已写入 ${basename(path)}${typeof bytes === 'number' ? `（${fmtBytes(bytes)}）` : ''}`
+        ? `已写入 ${basenameOf(path)}${typeof bytes === 'number' ? `（${fmtBytes(bytes)}）` : ''}`
         : null
       break
     }
@@ -148,9 +145,9 @@ export function summarizeToolArgs(name: string, args: Record<string, unknown>): 
       return cmd ? `执行 ${truncate(cmd.replace(/\s+/g, ' '), 40)}` : ''
     }
     case 'read_file':
-      return arg('path') ? `读取 ${basename(arg('path'))}` : ''
+      return arg('path') ? `读取 ${basenameOf(arg('path'))}` : ''
     case 'write_file':
-      return arg('path') ? `写入 ${basename(arg('path'))}` : ''
+      return arg('path') ? `写入 ${basenameOf(arg('path'))}` : ''
     case 'list_files':
       return arg('dir') ? `列出 ${arg('dir')} 目录` : ''
     case 'glob':

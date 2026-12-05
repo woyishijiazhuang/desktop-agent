@@ -1,19 +1,13 @@
 <script setup lang="ts">
 import { computed, onUnmounted, watch, watchEffect } from 'vue'
 import { NButton, NIcon, NTooltip } from 'naive-ui'
-import {
-  DocumentTextOutline,
-  EaselOutline,
-  GlobeOutline,
-  GridOutline,
-  ImageOutline,
-  OpenOutline
-} from '@vicons/ionicons5'
+import { OpenOutline } from '@vicons/ionicons5'
 import { useArtifactStore } from '@renderer/store/useArtifactStore'
 import { usePreviewStore } from '@renderer/store/usePreviewStore'
 import { mainClient } from '@renderer/utils/main-client'
 import type { LocalFileInfo } from '@shared/artifacts'
-import { PREVIEW_KIND_LABELS, extOf, formatPreviewSize, type PreviewKind } from '@shared/preview'
+import { PREVIEW_KIND_LABELS, formatPreviewSize } from '@shared/preview'
+import { fileIconOf } from '@renderer/utils/fileIcon'
 
 /**
  * 消息下方的产物卡片条。
@@ -52,18 +46,6 @@ const items = computed<LocalFileInfo[]>(() =>
     .filter((info): info is LocalFileInfo => !!info && info.exists)
 )
 
-/** 按类型挑图标：Office 再按扩展名区分表格 / 幻灯片。 */
-function iconOf(kind: PreviewKind, name: string): typeof DocumentTextOutline {
-  if (kind === 'image') return ImageOutline
-  if (kind === 'html') return GlobeOutline
-  if (kind === 'office') {
-    const ext = extOf(name)
-    if (ext === '.xlsx') return GridOutline
-    if (ext === '.pptx') return EaselOutline
-  }
-  return DocumentTextOutline
-}
-
 function onOpen(info: LocalFileInfo): void {
   void previewStore.show(info.path)
 }
@@ -88,7 +70,7 @@ function onReveal(info: LocalFileInfo): void {
         @click="onOpen(item)"
       >
         <span class="artifact__icon">
-          <NIcon :size="16"><component :is="iconOf(item.kind, item.name)" /></NIcon>
+          <NIcon :size="16"><component :is="fileIconOf(item.path)" /></NIcon>
         </span>
         <span class="artifact__body">
           <span class="artifact__name">{{ item.name }}</span>

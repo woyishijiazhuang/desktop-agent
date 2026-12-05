@@ -202,7 +202,10 @@ function toggleGroup(label: string): void {
 }
 
 /** 当前会话是否可压缩：存在当前会话且不在压缩中（对话进行中仅静默忽略点击，不改外观）。 */
-const canCompress = computed(() => !!sessionStore.currentSessionId && !compressing.value)
+/** 可压缩：有会话、没在压缩、且本会话没在生成（生成中压缩会被静默忽略，按钮就不该可点）。 */
+const canCompress = computed(
+  () => !!sessionStore.currentSessionId && !compressing.value && !chatStore.isBusy
+)
 
 /** 消息角色展示名。 */
 function roleLabel(role: string): string {
@@ -764,7 +767,7 @@ function isSessionWaiting(id: string): boolean {
   color: var(--text-1);
 }
 .sidebar__group-chevron {
-  color: var(--text-4);
+  color: var(--text-3);
   flex-shrink: 0;
   transition: color 0.15s;
 }
@@ -789,6 +792,8 @@ function isSessionWaiting(id: string): boolean {
   gap: 6px;
   padding: 6px 8px 6px 10px;
   border-top: 1px solid var(--border);
+  /* 底栏是固定操作区：窗口极矮时不能被会话列表挤没（父级 overflow:hidden 会直接切掉按钮） */
+  flex-shrink: 0;
 }
 /* 操作分组：三个图标按钮成一簇，间距收到 1px（hover 底色连成一条），
    与左侧上下文状态位拉开距离 */

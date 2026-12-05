@@ -12,6 +12,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { NIcon } from 'naive-ui'
 import { ChevronBackOutline, ListOutline } from '@vicons/ionicons5'
 import type { OutlineItem } from './processTypes'
+import { usePreviewStore } from '@renderer/store/usePreviewStore'
 
 const props = defineProps<{
   items: OutlineItem[]
@@ -24,7 +25,15 @@ const emit = defineEmits<{ jump: [mid: number] }>()
  *  常驻展开的 184px 卡片在多数窗口下会压住正文右边缘（消息区最大 992px，余量不够），
  *  收起态既保留「有几段、读到哪」的信息，又不遮挡；悬停即刻展开全文。 */
 const COLLAPSED_KEY = 'chat.outline.collapsed'
-const collapsed = ref(localStorage.getItem(COLLAPSED_KEY) !== '0')
+/** 读收起点：localStorage 在隐私模式/存储被禁用时会抛错，不能让它拖垮整个导航的挂载。 */
+function readCollapsed(): boolean {
+  try {
+    return localStorage.getItem(COLLAPSED_KEY) !== '0'
+  } catch {
+    return true
+  }
+}
+const collapsed = ref(readCollapsed())
 /** 收起态下鼠标悬停的临时展开（不改持久状态） */
 const hovering = ref(false)
 
@@ -49,9 +58,14 @@ function onHoverOut(): void {
 
 function toggleCollapsed(): void {
   collapsed.value = !collapsed.value
-  localStorage.setItem(COLLAPSED_KEY, collapsed.value ? '1' : '0')
+  try {
+    localStorage.setItem(COLLAPSED_KEY, collapsed.value ? '1' : '0')
+  } catch {
+    // 存储不可用：仅本次会话生效
+  }
 }
 
+const previewStore = usePreviewStore()
 const listEl = ref<HTMLElement | null>(null)
 const rootEl = ref<HTMLElement | null>(null)
 /** 刻度列右侧到窗口边缘还剩多少空白：决定「离开正文多远」和「面板朝哪边展开」。 */
@@ -90,8 +104,8 @@ const GAP = 8
  */
 const offset = computed(() => (room.value >= 300 ? 76 : room.value >= 140 ? 44 : 0))
 const rightPx = computed(() => GAP - offset.value)
-/** 面板向右展开所需空间：面板 184 + 与刻度列间距 8 + 距边界余量 4 = 196。 */
-const panelRight = computed(() => room.value - (offset.value - GAP) >= 196)
+/** 面板能否向右展开：面板 184 + 与刻度列间距 8 + 距边界余量 4 = 196。 */
+const canExpandRight = computed(() => room.value - (offset.value - GAP) >= 196)
 
 let observer: ResizeObserver | null = null
 onMounted(() => {
@@ -103,6 +117,10 @@ onMounted(() => {
   }
   window.addEventListener('resize', scheduleMeasure)
 })
+
+// 预览面板开/关或拖宽：宿主的宽度可能不变、只是整列左移（ResizeObserver 报不出位置变化），
+// 必须重测右侧空白，否则面板会展开到预览下面或被判成「没空间」。
+watch([() => previewStore.visible, () => previewStore.panelWidth], scheduleMeasure)
 
 /** 当前项随阅读位置移动时把列表滚到可见处（不抢焦点、只滚最近距离）。 */
 watch(
@@ -138,7 +156,7 @@ onBeforeUnmount(() => {
     :class="{
       'outline--collapsed': collapsed,
       'outline--preview': collapsed && hovering,
-      'outline--panel-right': panelRight
+      'outline--panel-right': canExpandRight
     }"
     :style="{ right: `${rightPx}px` }"
     @mouseenter="onHoverIn"
@@ -146,7 +164,7 @@ onBeforeUnmount(() => {
   >
     <!-- 刻度列与向右展开的面板之间有 8px 空隙：这里垫一块透明桥，
          鼠标横穿空隙时仍算在悬停区内（配合 180ms 宽限，双向保险） -->
-    <span v-if="collapsed && panelRight" class="outline__bridge" aria-hidden="true" />
+    <span v-if="collapsed && canExpandRight" class="outline__bridge" aria-hidden="true" />
     <!-- 收起态：竖向刻度（一个提问 = 一道刻度），当前项加长加粗并高亮。
          比"细线 + 滑块"更能说明「这里有几段对话、现在读第几段」，也更容易命中；
          单条刻度也带 title，鼠标扫过就能看到问题摘要，不必先展开面板 -->
@@ -162,7 +180,7 @@ onBeforeUnmount(() => {
         :style="
           items.length < 3
             ? { justifyContent: 'center', gap: '8px' }
-            : { justifyContent: 'space-between', gap: '2px' }
+            : { justifyContent: 'space-between', gap: items.length > 36 ? '1px' : '2px' }
         "
       >
         <span
@@ -175,7 +193,8 @@ onBeforeUnmount(() => {
       </span>
     </button>
 
-    <div class="outline__panel">
+    <!-- 收起态面板只是「藏起来」：opacity:0 不移出可聚焦树，Tab 会落进看不见的列表 -->
+    <div class="outline__panel" :inert="collapsed && !hovering">
       <div class="outline__head">
         <NIcon :size="12" class="outline__head-icon"><ListOutline /></NIcon>
         <span class="outline__title">提问导航</span>
@@ -375,6 +394,8 @@ onBeforeUnmount(() => {
 .outline__strip {
   position: relative;
   width: 18px;
+  /* 提问数超过刻度列容量时（约 44 条以上）宁可裁掉尾部，也不能让刻度溢到正文上 */
+  overflow: hidden;
   padding: 0;
   border: none;
   border-radius: 999px;

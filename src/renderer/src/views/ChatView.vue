@@ -20,12 +20,15 @@ import { useSessionStore } from '@renderer/store/useSessionStore'
 import { useChatStore, type ComposerAttachment } from '@renderer/store/useChatStore'
 import { useSettingsStore } from '@renderer/store/useSettingsStore'
 import { useModelConfigsStore } from '@renderer/store/useModelConfigsStore'
+import { usePreviewStore } from '@renderer/store/usePreviewStore'
 import { mainClient } from '@renderer/utils/main-client'
+import { SIDEBAR_MIN_WIDTH, sidebarMaxWidthFor } from '@renderer/utils/layout'
 
 const sessionStore = useSessionStore()
 const chatStore = useChatStore()
 const settingsStore = useSettingsStore()
 const modelConfigs = useModelConfigsStore()
+const previewStore = usePreviewStore()
 const message = useMessage()
 
 /** 首屏数据是否就绪（避免无模型引导在加载完成前闪烁）。 */
@@ -33,8 +36,13 @@ const initialized = ref(false)
 
 /**
  * 左侧会话栏：可拖 200–400，折叠到 0。
- * 窗口变窄时上限跟着收（至少给聊天区留 460px），避免小窗口下侧栏把主区挤没。
+ * 上限按「窗口宽 − 聊天主区保底 − 分隔条 − 预览占位」实时算；
+ * 漏掉预览占位时，1024px 窗口开预览会把主区压到 200px 以下、工具条被盖住。
  */
+function sidebarMaxWidth(): number {
+  return sidebarMaxWidthFor(window.innerWidth, previewStore.panelWidth, previewStore.visible)
+}
+
 const {
   width: sidebarWidth,
   widthPx: sidebarWidthPx,
@@ -42,15 +50,19 @@ const {
   onPointerDown: onSidebarDragStart,
   onKeydown: onSidebarKeydown,
   reset: resetSidebarWidth,
-  maxWidth: sidebarMaxWidth
+  maxWidth: sidebarMaxWidthApi,
+  enforceWidth: enforceSidebarWidth
 } = useResizablePanel({
   storageKey: 'ui.sidebarWidth',
   defaultWidth: 260,
-  min: 200,
-  max: () => Math.min(400, Math.max(200, window.innerWidth - 460))
+  min: SIDEBAR_MIN_WIDTH,
+  max: sidebarMaxWidth
 })
 const { collapsed: sidebarCollapsed, toggle: toggleSidebar } =
   useCollapsiblePanel('ui.sidebarCollapsed')
+
+// 预览面板开关或拖宽会改变主区可用空间：侧栏上限要立刻重算并夹回渲染宽度
+watch([() => previewStore.visible, () => previewStore.panelWidth], () => enforceSidebarWidth())
 
 /** 是否可回收：末条消息是 user 时才允许「编辑」回填（工具调用中途失败时不可回收）。 */
 const canRecall = computed(() => {
@@ -92,6 +104,9 @@ function friendlyError(msg: string): string {
 }
 
 onMounted(async () => {
+  // 全局快捷键先注册：首屏加载任一失败也不能让 Cmd/Ctrl+N 永久失效
+  window.addEventListener('keydown', onGlobalKeydown)
+
   // 启动时加载模型配置 + 设置 + 会话列表，并行执行以加快首屏。
   await Promise.all([
     modelConfigs.load(),
@@ -112,9 +127,6 @@ onMounted(async () => {
     }
   }
   initialized.value = true
-
-  // 全局快捷键：Cmd/Ctrl+N 新建会话
-  window.addEventListener('keydown', onGlobalKeydown)
 })
 
 onUnmounted(() => {
@@ -187,7 +199,7 @@ function goToSettings(): void {
       v-if="!sidebarCollapsed"
       :value="sidebarWidth"
       :min="200"
-      :max="sidebarMaxWidth()"
+      :max="sidebarMaxWidthApi()"
       label="调整会话侧栏宽度"
       :active="sidebarResizing"
       @pointerdown="onSidebarDragStart"

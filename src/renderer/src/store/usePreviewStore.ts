@@ -16,6 +16,15 @@ export const usePreviewStore = defineStore('preview', () => {
   const error = ref<string | null>(null)
   /** 当前预览来源（file:// URL 或绝对路径），用于「刷新」。 */
   const target = ref<string | null>(null)
+  /**
+   * 面板当前宽度（px）：面板自己可拖拽，但布局（侧栏上限、聊天主区保底）
+   * 也需要知道它占了多少，否则窄窗口下侧栏 + 预览会把聊天区压到不可用。
+   * 面板是唯一写入方，这里只做只读共享。
+   */
+  const panelWidth = ref(560)
+  function setPanelWidth(width: number): void {
+    panelWidth.value = width
+  }
 
   /** 打开（或切换）预览。失败只在面板内展示，不弹全局错误。 */
   async function show(pathOrUrl: string): Promise<void> {
@@ -51,5 +60,17 @@ export const usePreviewStore = defineStore('preview', () => {
     void show(pathOrUrl)
   }
 
-  return { visible, loading, info, error, target, show, reload, close, toggle }
+  return {
+    visible,
+    loading,
+    info,
+    error,
+    target,
+    panelWidth,
+    setPanelWidth,
+    show,
+    reload,
+    close,
+    toggle
+  }
 })

@@ -35,6 +35,8 @@
   /* 代码 */
   --code-bg: #f6f6f7;
   --code-border: #e4e4e7;
+  /* 等宽字体：路径、代码、快捷键等需要对齐的文本统一引用（避免各组件各写一串 fallback） */
+  --font-mono: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
 
   /* 阴影 / 圆角 */
   --shadow-sm: 0 1px 2px rgba(24, 24, 27, 0.06);

@@ -1,22 +1,14 @@
 <script setup lang="ts">
-import { computed, ref, watchEffect } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { NIcon } from 'naive-ui'
-import {
-  ChevronDownOutline,
-  CodeSlashOutline,
-  DocumentTextOutline,
-  EaselOutline,
-  FolderOpenOutline,
-  GlobeOutline,
-  GridOutline,
-  ImageOutline
-} from '@vicons/ionicons5'
+import { ChevronDownOutline, FolderOpenOutline } from '@vicons/ionicons5'
 import { useFileHistoryStore, type SessionFileEntry } from '@renderer/store/useFileHistoryStore'
 import { useArtifactStore } from '@renderer/store/useArtifactStore'
 import { usePreviewStore } from '@renderer/store/usePreviewStore'
 import { useWindowStore } from '@renderer/store/useWindowStore'
 import { normalizeLocalPath } from '@shared/artifacts'
-import { formatPreviewSize, previewKindOf, type PreviewKind } from '@shared/preview'
+import { formatPreviewSize } from '@shared/preview'
+import { fileIconOf } from '@renderer/utils/fileIcon'
 
 /**
  * 会话文件统计卡（会话结束时出现在消息流末尾）。
@@ -38,14 +30,27 @@ const windowStore = useWindowStore()
 
 const expanded = ref(false)
 
+// 切换会话时组件原位复用：上一个会话的展开态不该带过来
+watch(
+  () => props.sessionId,
+  () => {
+    expanded.value = false
+  }
+)
+
 const files = computed<SessionFileEntry[]>(() => fileHistoryStore.listFiles(props.sessionId))
 
 // 清单里的文件可能已被删除 / 改名（撤销后、用户手动清理）：stat 一次，
 // 不存在的行标灰不可点，避免点开预览面板只弹一条原始 IPC 错误。
-watchEffect(() => {
-  const paths = files.value.map((f) => f.path)
-  if (paths.length > 0) void artifactStore.ensure(paths)
-})
+// 只跟随 files（而不是 watchEffect）：否则会顺带追踪 artifactStore 的全局 stat 缓存，
+// 任何产物的 stat 变化都让这里重跑。
+watch(
+  files,
+  (list) => {
+    if (list.length > 0) void artifactStore.ensure(list.map((f) => f.path))
+  },
+  { immediate: true }
+)
 
 /** 已确认不存在的文件（未查询到 = undefined，按可点处理；stat 结果为 exists=false 才算缺失）。 */
 function missing(path: string): boolean {
@@ -97,23 +102,10 @@ const summary = computed(() => {
   return parts.join(' · ')
 })
 
-/** 按扩展名挑图标（与产物卡同一套视觉语言）。 */
-function iconOf(path: string): typeof DocumentTextOutline {
-  const kind: PreviewKind = previewKindOf(path)
-  if (kind === 'image') return ImageOutline
-  if (kind === 'html') return GlobeOutline
-  if (kind === 'office') {
-    const name = path.toLowerCase()
-    if (name.endsWith('.xlsx') || name.endsWith('.csv')) return GridOutline
-    if (name.endsWith('.pptx')) return EaselOutline
-  }
-  if (kind === 'text') return CodeSlashOutline
-  return DocumentTextOutline
-}
-
 function stateText(f: SessionFileEntry): string {
   if (f.status === 'undone') return '已撤销'
   if (f.status === 'superseded') return '已作废'
+  if (f.status === 'failed') return '失败'
   if (f.status === 'skipped') return '不可撤销'
   return ''
 }
@@ -158,7 +150,7 @@ function onOpen(f: SessionFileEntry): void {
             "
             @click="onOpen(f)"
           >
-            <NIcon class="file-row__icon"><component :is="iconOf(f.path)" /></NIcon>
+            <NIcon class="file-row__icon"><component :is="fileIconOf(f.path)" /></NIcon>
             <span class="file-row__name">{{ f.name }}</span>
             <span v-if="f.created" class="file-row__tag file-row__tag--created">新建</span>
             <span v-if="f.changes > 1" class="file-row__changes">{{ f.changes }} 次</span>
