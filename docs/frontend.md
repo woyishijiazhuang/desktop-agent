@@ -42,10 +42,13 @@
 | Naive UI                                  | 组件库，通过 `NConfigProvider` 联动主题                                                                                                                                 |
 | `markstream-vue`                          | 流式 Markdown 渲染器（chat 模式 + final 标志 + echarts 语言级覆盖）；代码块统一走 markstream（JSON 用 Monaco 高亮、纯文本用 pre 轻量渲染），已替代 NCode + highlight.js |
 | `vue-stick-to-bottom`                     | 粘底滚动，ResizeObserver 驱动                                                                                                                                           |
-| `@vicons/ionicons5`                       | 图标                                                                                                                                                                    |
+| `@vicons/ionicons5`                       | 图标（默认图标集）                                                                                                                                                      |
+| `@vicons/tabler`                          | 图标（补 ionicons 缺的语义，如 `LayoutSidebar` 面板/侧栏；同一套 `@vicons` 封装，import 写法与前者一致）                                                                |
 | `electron-ipc-service`                    | 双向 IPC 客户端/服务端框架                                                                                                                                              |
 | `@earendil-works/pi-agent-core` / `pi-ai` | Agent 事件与消息类型                                                                                                                                                    |
 | `echarts`                                 | 用量统计与图表块渲染                                                                                                                                                    |
+
+图标统一从 `@vicons/*` 取、经 `NIcon` 包裹，不自绘 inline SVG：自绘图形很难与组件库的描边粗细、视口留白（光学尺寸）对齐，并排时容易显得偏小或偏重。ionicons 没有对应语义时（如「面板/侧栏」只有箭头类），用 `@vicons/tabler` 的对应项，两份包都是「一个图标一个模块」，vite 按需打入，不会带进整包。
 
 渲染进程通过 `electron-ipc-service/renderer` 的类型化客户端与主进程通信：渲染进程调主进程方法（`mainClient.app.*`、`mainClient.db.*`、`mainClient.window.*`、`mainClient.agent.*`、`mainClient.mcp.*`、`mainClient.modelConfig.*`），主进程通过命名空间服务（`UiService`、`AgentEventService`）反向推送事件。
 

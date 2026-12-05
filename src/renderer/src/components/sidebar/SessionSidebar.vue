@@ -25,6 +25,9 @@ import {
   CopyOutline,
   DownloadOutline
 } from '@vicons/ionicons5'
+// ionicons 没有「面板 / 侧栏」语义的图标（只有箭头类），侧栏开关用 tabler 的 layout-sidebar：
+// 圆角面板 + 左分隔线，是「一块区域」而不是「返回」
+import { LayoutSidebar } from '@vicons/tabler'
 import { formatContextWindow, formatTokens } from '@renderer/utils/format'
 import { useSessionStore } from '@renderer/store/useSessionStore'
 import { useChatStore } from '@renderer/store/useChatStore'
@@ -34,7 +37,6 @@ import { useInteractionStore } from '@renderer/store/useInteractionStore'
 import { useFileHistoryStore } from '@renderer/store/useFileHistoryStore'
 import { mainClient } from '@renderer/utils/main-client'
 import SessionItem from './SessionItem.vue'
-import SidebarToggleIcon from './SidebarToggleIcon.vue'
 import BackgroundSessionsPanel from './BackgroundSessionsPanel.vue'
 import ContextRingButton from './ContextRingButton.vue'
 import type { Session, MessageSearchHit, SessionExportFormat } from '@main/services/db-service'
@@ -645,7 +647,7 @@ function isSessionWaiting(id: string): boolean {
           @click="emit('collapse')"
         >
           <template #icon>
-            <SidebarToggleIcon />
+            <NIcon><LayoutSidebar /></NIcon>
           </template>
         </NButton>
       </div>

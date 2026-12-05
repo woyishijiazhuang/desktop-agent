@@ -49,6 +49,7 @@
     "@types/node": "^22.19.1",
     "@types/picomatch": "^4.0.3",
     "@vicons/ionicons5": "^0.13.0",
+    "@vicons/tabler": "^0.13.0",
     "@vitejs/plugin-vue": "^6.0.8",
     "echarts": "^6.1.0",
     "electron": "^43.2.0",
