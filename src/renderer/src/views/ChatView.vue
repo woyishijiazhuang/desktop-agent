@@ -1,16 +1,11 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useMessage, NButton, NAlert, NIcon } from 'naive-ui'
-import {
-  RefreshOutline,
-  PencilOutline,
-  Sparkles,
-  SettingsOutline,
-  ChevronForwardOutline
-} from '@vicons/ionicons5'
+import { RefreshOutline, PencilOutline, Sparkles, SettingsOutline } from '@vicons/ionicons5'
 import MessageList from '@renderer/components/chat/MessageList.vue'
 import ChatInput from '@renderer/components/chat/ChatInput.vue'
 import SessionSidebar from '@renderer/components/sidebar/SessionSidebar.vue'
+import SidebarToggleIcon from '@renderer/components/sidebar/SidebarToggleIcon.vue'
 import PanelSplitter from '@renderer/components/layout/PanelSplitter.vue'
 import { useCollapsiblePanel, useResizablePanel } from '@renderer/composables/useResizablePanel'
 import InteractionBar from '@renderer/components/flow/InteractionBar.vue'
@@ -221,7 +216,7 @@ function goToSettings(): void {
       title="展开侧栏（Cmd/Ctrl+B）"
       @click="toggleSidebar"
     >
-      <NIcon :size="14"><ChevronForwardOutline /></NIcon>
+      <SidebarToggleIcon :size="14" />
     </button>
 
     <!-- 右侧聊天主区 -->

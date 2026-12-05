@@ -20,7 +20,6 @@ import {
   SunnyOutline,
   MoonOutline,
   ChevronDownOutline,
-  ChevronBackOutline,
   ChevronForwardOutline,
   FolderOpenOutline,
   CopyOutline,
@@ -35,6 +34,7 @@ import { useInteractionStore } from '@renderer/store/useInteractionStore'
 import { useFileHistoryStore } from '@renderer/store/useFileHistoryStore'
 import { mainClient } from '@renderer/utils/main-client'
 import SessionItem from './SessionItem.vue'
+import SidebarToggleIcon from './SidebarToggleIcon.vue'
 import BackgroundSessionsPanel from './BackgroundSessionsPanel.vue'
 import ContextRingButton from './ContextRingButton.vue'
 import type { Session, MessageSearchHit, SessionExportFormat } from '@main/services/db-service'
@@ -645,7 +645,7 @@ function isSessionWaiting(id: string): boolean {
           @click="emit('collapse')"
         >
           <template #icon>
-            <NIcon><ChevronBackOutline /></NIcon>
+            <SidebarToggleIcon />
           </template>
         </NButton>
       </div>
