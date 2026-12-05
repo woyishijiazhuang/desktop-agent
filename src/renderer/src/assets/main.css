@@ -28,3 +28,17 @@ code {
   height: 100vh;
   width: 100vw;
 }
+
+/*
+ * 图标描边归一：把 @vicons/tabler 的描边拉回与 @vicons/ionicons5 相同的比例。
+ *
+ * ionicons 是 512 视口 + stroke-width 32（0.0625），tabler 是 24 视口 + 2（0.0833）：
+ * 同样渲染 18px，tabler 实际画 1.5px、ionicons 画 1.125px，粗 33%。两套图标并排
+ * （侧栏底部的月亮 / 齿轮 / 面板）时，tabler 那颗会明显更黑更粗。
+ * 0.0625 × 24 = 1.5，即此处的取值。
+ *
+ * 写法：加在 NIcon 上（class 落在 .n-icon 容器），描边下到 svg 内的 g/path。
+ */
+.icon--match-ionicons svg [stroke-width] {
+  stroke-width: 1.5;
+}

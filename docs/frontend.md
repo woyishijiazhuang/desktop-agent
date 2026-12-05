@@ -50,6 +50,8 @@
 
 图标统一从 `@vicons/*` 取、经 `NIcon` 包裹，不自绘 inline SVG：自绘图形很难与组件库的描边粗细、视口留白（光学尺寸）对齐，并排时容易显得偏小或偏重。ionicons 没有对应语义时（如「面板/侧栏」只有箭头类），用 `@vicons/tabler` 的对应项，两份包都是「一个图标一个模块」，vite 按需打入，不会带进整包。
 
+混用两套图标时要对齐描边比例：ionicons 是 512 视口 / `stroke-width: 32`（0.0625），tabler 是 24 视口 / `2`（0.0833），同样 18px 下 tabler 粗 33%。给 tabler 那颗加 `icon--match-ionicons` 类（`assets/main.css`）把它拉回 1.5，与 ionicons 的视觉重量一致。
+
 渲染进程通过 `electron-ipc-service/renderer` 的类型化客户端与主进程通信：渲染进程调主进程方法（`mainClient.app.*`、`mainClient.db.*`、`mainClient.window.*`、`mainClient.agent.*`、`mainClient.mcp.*`、`mainClient.modelConfig.*`），主进程通过命名空间服务（`UiService`、`AgentEventService`）反向推送事件。
 
 CSP 策略（[index.html](file:///Users/hupengfei/Documents/my-app/src/renderer/index.html)）：`default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:`。

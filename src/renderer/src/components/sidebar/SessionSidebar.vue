@@ -647,7 +647,7 @@ function isSessionWaiting(id: string): boolean {
           @click="emit('collapse')"
         >
           <template #icon>
-            <NIcon><LayoutSidebar /></NIcon>
+            <NIcon class="icon--match-ionicons"><LayoutSidebar /></NIcon>
           </template>
         </NButton>
       </div>

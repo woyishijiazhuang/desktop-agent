@@ -216,7 +216,7 @@ function goToSettings(): void {
       title="展开侧栏（Cmd/Ctrl+B）"
       @click="toggleSidebar"
     >
-      <NIcon :size="14"><LayoutSidebar /></NIcon>
+      <NIcon :size="14" class="icon--match-ionicons"><LayoutSidebar /></NIcon>
     </button>
 
     <!-- 右侧聊天主区 -->
