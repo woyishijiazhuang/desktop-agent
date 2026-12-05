@@ -5,17 +5,22 @@ import { useUpdateStore } from '@renderer/store/useUpdateStore'
 
 const update = useUpdateStore()
 
-/** 状态机阶段 → 中文文案（设置页展示）。 */
+/**
+ * 状态机阶段 → 中文文案（设置页展示）。
+ * 「下载中 0%」这类文案不再重复版本号：目标版本固定显示在左侧「→ vX.Y.Z」，
+ * 这里只说明现在处于哪一步，避免出现「当前版本 v1.2.0 下载中 0%」这种
+ * 读起来像「1.2.0 在下载」的歧义。
+ */
 const phaseLabel = computed(() => {
   switch (update.phase) {
     case 'checking':
       return '正在检查更新…'
     case 'available':
-      return update.availableVersion ? `发现新版本 v${update.availableVersion}` : '发现新版本'
+      return '发现新版本'
     case 'downloading':
-      return `下载中 ${update.percent ?? 0}%`
+      return `正在下载 ${update.percent ?? 0}%`
     case 'downloaded':
-      return `更新已下载（v${update.availableVersion ?? ''}），重启后生效`
+      return '已下载，重启后生效'
     case 'upToDate':
       return '已是最新版本'
     case 'error':
@@ -23,6 +28,15 @@ const phaseLabel = computed(() => {
     default:
       return '尚未检查更新'
   }
+})
+
+/** 目标版本：只要存在「已发现 / 正在下载 / 已下载」的新版本，就必须露出版本号。 */
+const targetVersion = computed(() => {
+  const { phase, availableVersion } = update
+  if (phase === 'available' || phase === 'downloading' || phase === 'downloaded') {
+    return availableVersion
+  }
+  return undefined
 })
 
 function onCheck(): void {
@@ -68,6 +82,10 @@ onMounted(() => {
       <div class="update-status">
         <div class="update-status__line">
           <span class="update-status__version">当前版本 v{{ update.currentVersion }}</span>
+          <template v-if="targetVersion">
+            <span class="update-status__arrow" aria-hidden="true">→</span>
+            <span class="update-status__target">v{{ targetVersion }}</span>
+          </template>
           <NTag v-if="!update.supported" size="small" type="warning" :bordered="false">
             安装版支持自动更新
           </NTag>
@@ -81,7 +99,12 @@ onMounted(() => {
         </div>
 
         <div v-if="update.phase === 'downloading'" class="update-progress">
-          <NProgress type="line" :percentage="update.percent ?? 0" :show-text="false" />
+          <NProgress
+            type="line"
+            :percentage="update.percent ?? 0"
+            :show-indicator="false"
+            :height="4"
+          />
         </div>
 
         <div class="update-actions">
@@ -240,6 +263,16 @@ onMounted(() => {
   font-size: 13px;
   font-weight: 600;
   color: var(--text-1);
+}
+/* 目标版本：比当前版本更醒目，避免「当前版本 v1.2.0 下载中」读成 1.2.0 在下载 */
+.update-status__arrow {
+  font-size: 12px;
+  color: var(--text-3);
+}
+.update-status__target {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--primary);
 }
 .update-status__state {
   font-size: 12px;
