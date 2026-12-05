@@ -124,6 +124,11 @@ const previewStore = usePreviewStore()
 
 /** 可预览的产物路径：write_file / edit_file 的文件变更记录里带着真实路径。 */
 const previewPath = computed<string | null>(() => undoItem.value?.path ?? null)
+/** 文件名（title 用完整路径太长，悬停提示里带名字就够）。 */
+const previewName = computed<string>(() => {
+  const path = previewPath.value
+  return path ? path.split(/[\\/]/).pop() || path : ''
+})
 
 /** 撤销后 / 不可撤销的状态标签文案（原因经原生 title 提示）。 */
 const undoStateText = computed(() => {
@@ -366,6 +371,18 @@ function onCopyResult(): void {
       </div>
       <span class="tool-card__extra">
         <template v-if="compact">
+          <!-- 产物文件：简约行里也要能一眼打开（以前只有详细模式的头部有「预览」，
+               简约模式下写文件的卡片没有任何预览入口，产物不在 output/ 时连产物卡都没有） -->
+          <NButton
+            v-if="previewPath"
+            size="tiny"
+            quaternary
+            class="tool-card__preview tool-card__preview--compact"
+            :title="`预览 ${previewName}`"
+            @click.stop="previewStore.show(previewPath)"
+          >
+            预览
+          </NButton>
           <span v-if="elapsedText" class="tool-card__elapsed">{{ elapsedText }}</span>
           <span v-if="status?.status === 'error'" class="tool-card__fail">失败</span>
           <NIcon v-if="canExpand" class="tool-card__chevron" :size="13" title="展开/收起详情">
@@ -743,6 +760,20 @@ function onCopyResult(): void {
 }
 .tool-card__extra :deep(.n-tag) {
   flex-shrink: 0;
+}
+/* 简约行的「预览」：这一行本来就安静，按钮别用主色抢注意力——
+ * 常态走 naive 的默认灰（不指定 type），悬停才亮成主色。
+ * naive 把 --n-text-color 写在元素 inline style 上，改 CSS 变量无效，只能直接压 color；
+ * 连带 .n-button 一起写是为了压过 .n-button:hover（同级权重、加载更晚）那一条。 */
+.tool-card__extra .tool-card__preview--compact.n-button {
+  height: 22px;
+  padding: 0 6px;
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--text-3);
+}
+.tool-card__extra .tool-card__preview--compact.n-button:hover {
+  color: var(--primary);
 }
 /* 撤销终态标签：已撤销 / 已作废 / 不可撤销（可撤销时的入口在消息行悬停操作条，不占卡片头部） */
 .tool-card__undo-state {
