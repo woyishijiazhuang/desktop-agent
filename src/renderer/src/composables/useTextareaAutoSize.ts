@@ -18,6 +18,12 @@ import { onBeforeUnmount, watch, type Ref } from 'vue'
  * const { sync } = useTextareaAutoSize(wrap, { minRows: 3, maxRows: 12 })
  * ```
  * `sync()` 用于值被程序改动（清空、插入引用）后的补算；打字由内部 input 监听自动处理。
+ *
+ * ⚠️ 用了它就必须关掉 naive 自带的拖拽缩放：`:resizable="false"`。
+ * 高度既然由这里算，就不该再有一个能手动拉高的把手——naive 的 `resizable` 默认 true，
+ * 而且**只在开了 autosize 时才自动失效**；`autosize` 一去掉，`.n-input-wrapper` 就重新
+ * 带上 `resize: vertical`，输入框右下角会冒出一对原生斜线把手（压在发送按钮上方），
+ * 拖它还会把高度改掉、和这里的写入互相打架。
  */
 export interface TextareaAutoSizeOptions {
   /** 最少行数（对应 `rows`，也是首帧高度）。 */

@@ -663,6 +663,7 @@ function onKeydown(e: KeyboardEvent): void {
       type="textarea"
       :rows="3"
       :bordered="false"
+      :resizable="false"
       :placeholder="
         isBusy
           ? '生成中… Enter 插队，⌘/Ctrl+Enter 立即发送，Esc 中止'

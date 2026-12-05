@@ -379,6 +379,7 @@ const remainingSec = computed<number | null>(() => {
             v-model:value="planFeedback"
             type="textarea"
             :rows="1"
+            :resizable="false"
             placeholder="拒绝时可填写反馈，AI 将据此调整计划（批准无需填写）"
             size="small"
           />
@@ -441,6 +442,7 @@ const remainingSec = computed<number | null>(() => {
             v-model:value="askCustom"
             type="textarea"
             :rows="1"
+            :resizable="false"
             :placeholder="
               current.options.length > 0 ? '或在此自由输入其他答案…' : '在此输入你的答案…'
             "
