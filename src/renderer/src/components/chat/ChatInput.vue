@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { h, ref, computed, watch, onMounted, type VNodeChild } from 'vue'
+import { h, ref, computed, watch, onMounted, onUnmounted, type VNodeChild } from 'vue'
 import {
   NInput,
   NButton,
@@ -14,7 +14,7 @@ import {
 import {
   SendOutline,
   StopCircleOutline,
-  ImageOutline,
+  AttachOutline,
   DocumentTextOutline,
   CloseOutline,
   ExtensionPuzzleOutline,
@@ -22,7 +22,12 @@ import {
   MicOffOutline,
   ListOutline,
   AlbumsOutline,
-  BulbOutline
+  BulbOutline,
+  GitBranchOutline,
+  LockClosedOutline,
+  ShieldCheckmarkOutline,
+  FlashOutline,
+  ChevronDownOutline
 } from '@vicons/ionicons5'
 import {
   useChatStore,
@@ -33,13 +38,29 @@ import { useModelConfigsStore } from '@renderer/store/useModelConfigsStore'
 import { useSettingsStore, THINKING_LEVEL_OPTIONS } from '@renderer/store/useSettingsStore'
 import { useAttachments } from '@renderer/composables/useAttachments'
 import { useVoiceChat, type VoicePhase } from '@renderer/composables/useVoiceChat'
+import { useCopy } from '@renderer/composables/useCopy'
+import { useWindowStore } from '@renderer/store/useWindowStore'
 import { mainClient } from '@renderer/utils/main-client'
 import type { ThinkingLevel, InstalledSkill } from '@main/agent/types'
+import type { GitInfo } from '@main/services/git-service'
 import { formatModelKey, isThinkingLevel, parseModelKey } from '@shared/app-config'
+import {
+  DEFAULT_SESSION_PERMISSION_MODE,
+  SESSION_PERMISSION_OPTIONS,
+  isSessionPermissionMode,
+  sessionPermissionHint,
+  sessionPermissionLabel,
+  type SessionPermissionMode
+} from '@shared/permission-mode'
 
 const props = defineProps<{ isBusy: boolean }>()
 const emit = defineEmits<{
-  send: [text: string, attachments?: ComposerAttachment[], skills?: string[]]
+  send: [
+    text: string,
+    attachments?: ComposerAttachment[],
+    skills?: string[],
+    permissionMode?: SessionPermissionMode
+  ]
   abort: []
   steer: [text: string]
   interruptSend: [text: string]
@@ -48,8 +69,139 @@ const emit = defineEmits<{
 const chatStore = useChatStore()
 const modelConfigs = useModelConfigsStore()
 const settings = useSettingsStore()
+const windowStore = useWindowStore()
 const message = useMessage()
+const { copy } = useCopy()
 const fileInputRef = ref<HTMLInputElement | null>(null)
+
+// ===== 权限档位（会话级：只影响「是否确认」，不改变沙箱可写边界） =====
+
+const permissionMode = ref<SessionPermissionMode>(DEFAULT_SESSION_PERMISSION_MODE)
+
+const permissionOptions = computed<DropdownOption[]>(() =>
+  SESSION_PERMISSION_OPTIONS.map((o) => ({ key: o.value, label: o.label }))
+)
+const permissionLabel = computed(() => sessionPermissionLabel(permissionMode.value))
+const permissionHint = computed(
+  () => `${permissionLabel.value}：${sessionPermissionHint(permissionMode.value)}`
+)
+const permissionIcon = computed(() => {
+  if (permissionMode.value === 'readonly') return LockClosedOutline
+  if (permissionMode.value === 'auto') return FlashOutline
+  return ShieldCheckmarkOutline
+})
+
+/** 下拉项：档位名 + 一句后果说明（只说「选它会发生什么」，不堆术语）。
+ *  用行内样式而不是 scoped class：NDropdown 的内容被 teleport 到 body 外，
+ *  scoped 属性不会跟过去，样式会整块失效。 */
+function renderPermissionLabel(option: DropdownOption): VNodeChild {
+  const value = option.key as SessionPermissionMode
+  const checked = value === permissionMode.value
+  return h(
+    'div',
+    {
+      style:
+        'display:flex;align-items:center;justify-content:space-between;gap:12px;min-width:250px;padding:2px 0'
+    },
+    [
+      h('div', { style: 'display:flex;flex-direction:column;gap:2px' }, [
+        h('span', { style: 'font-size:13px;line-height:1.4' }, sessionPermissionLabel(value)),
+        h(
+          'span',
+          {
+            style:
+              'font-size:11px;line-height:1.45;color:var(--text-3);white-space:normal;max-width:268px'
+          },
+          sessionPermissionHint(value)
+        )
+      ]),
+      checked
+        ? h(
+            'span',
+            {
+              style:
+                'flex-shrink:0;font-size:12px;color:var(--primary);line-height:1;font-weight:500'
+            },
+            '✓'
+          )
+        : null
+    ]
+  )
+}
+
+async function syncPermissionMode(sessionId: string | null): Promise<void> {
+  if (!sessionId) {
+    permissionMode.value = DEFAULT_SESSION_PERMISSION_MODE
+    return
+  }
+  try {
+    permissionMode.value = await mainClient.agent.getPermissionMode(sessionId)
+  } catch {
+    permissionMode.value = DEFAULT_SESSION_PERMISSION_MODE
+  }
+}
+
+function onPermissionSelect(key: string | number): void {
+  const mode = key as SessionPermissionMode
+  if (!isSessionPermissionMode(mode)) return
+  permissionMode.value = mode
+  const sessionId = chatStore.currentSessionId
+  // 临时态：还没有 sessionId，档位随首次发送由 store 一并写入新会话
+  if (!sessionId) return
+  void mainClient.agent.setPermissionMode(sessionId, mode).catch((err) => {
+    message.error(err instanceof Error ? err.message : String(err))
+    void syncPermissionMode(sessionId)
+  })
+}
+
+// 切换会话时回读该会话的档位。临时态首次发送时，store 会在创建会话后先把档位写入
+// 主进程、再切 currentSessionId，所以这里直接回读不会出现「读回默认值把刚选的档位盖掉」。
+watch(
+  () => chatStore.currentSessionId,
+  (id) => {
+    void syncPermissionMode(id)
+  },
+  { immediate: true }
+)
+
+// ===== Git 分支（当前工作区） =====
+
+const gitInfo = ref<GitInfo | null>(null)
+
+const gitName = computed(() => {
+  const g = gitInfo.value
+  if (!g?.repo) return ''
+  return g.branch ?? (g.detached ? 'HEAD' : '')
+})
+
+const gitTitle = computed(() => {
+  const g = gitInfo.value
+  if (!g?.repo || !g.branch) return ''
+  const branch = g.detached ? `HEAD（${g.branch}）` : g.branch
+  return `当前分支 ${branch}${g.dirty ? ' · 有未提交改动' : ''} · 点击复制分支名`
+})
+
+async function refreshGit(): Promise<void> {
+  const workdir = windowStore.state.workdir
+  if (!workdir) {
+    gitInfo.value = null
+    return
+  }
+  try {
+    gitInfo.value = await mainClient.git.info(workdir)
+  } catch {
+    gitInfo.value = null
+  }
+}
+
+function onCopyBranch(): void {
+  const name = gitInfo.value?.branch
+  if (name) void copy(name, '分支名')
+}
+
+function onWindowFocus(): void {
+  void refreshGit()
+}
 
 /** 输入文本：绑定当前会话草稿，切换会话各自独立（不跨会话串内容）。 */
 const text = computed({
@@ -259,7 +411,28 @@ onMounted(() => {
   void mainClient.agent.listInstalledSkills().then((list) => {
     installedSkills.value = list
   })
+  void refreshGit()
+  // 切回窗口时刷新分支/脏标记：用户可能在编辑器里切了分支、提交了改动
+  window.addEventListener('focus', onWindowFocus)
 })
+
+onUnmounted(() => {
+  window.removeEventListener('focus', onWindowFocus)
+})
+
+// 工作区切换（多窗口一般不会变，但拖窗口到别的工作区语义上应重读）
+watch(
+  () => windowStore.state.workdir,
+  () => void refreshGit()
+)
+
+// 一轮结束再刷一次：Agent 可能新建/修改了文件，脏标记要跟上（分支名变化同理）
+watch(
+  () => props.isBusy,
+  (busy, was) => {
+    if (was && !busy) void refreshGit()
+  }
+)
 
 function onThinkingLevelChange(val: string | null): void {
   if (!isThinkingLevel(val)) return
@@ -324,7 +497,7 @@ function submit(): void {
     message.warning('当前模型不支持图片，请切换支持多模态的模型或移除图片')
     return
   }
-  emit('send', value, attachments.value, skillIds)
+  emit('send', value, attachments.value, skillIds, permissionMode.value)
   text.value = ''
   attachments.value = []
   // 技能单次生效：发送后清空选择
@@ -435,7 +608,7 @@ function onKeydown(e: KeyboardEvent): void {
       v-model:value="text"
       class="composer__input"
       type="textarea"
-      :autosize="{ minRows: 1, maxRows: 8 }"
+      :autosize="{ minRows: 3, maxRows: 12 }"
       :bordered="false"
       :placeholder="
         isBusy
@@ -458,22 +631,62 @@ function onKeydown(e: KeyboardEvent): void {
           accept="image/*,.txt,.md,.json,.js,.ts,.py,.html,.css,.xml,.csv,.log,.yml,.yaml,.ini,.toml,.docx,.pdf,.xlsx,.pptx"
           @change="onFileInputChange"
         />
-        <!-- 添加图片/文件：最高频的输入辅助，保留在工具条一级 -->
+        <!-- 添加附件：图标用回形针而不是图片——它同时接受文档，图片图标会让人以为只能传图 -->
         <NButton
           quaternary
           circle
           size="small"
           class="composer__tool"
           :title="
-            imageDisabled ? '当前模型不支持图片，请切换支持多模态的模型' : '添加图片或文本文件'
+            imageDisabled
+              ? '当前模型不支持图片；切换到多模态模型后可添加附件'
+              : '添加文件或图片（可多选，也可拖拽/粘贴）'
           "
           :disabled="isBusy || imageDisabled"
           @click="fileInputRef?.click()"
         >
           <template #icon>
-            <NIcon :size="17"><ImageOutline /></NIcon>
+            <NIcon :size="17"><AttachOutline /></NIcon>
           </template>
         </NButton>
+
+        <!-- Git 分支：只读展示当前工作区分支，点击复制分支名；非仓库/无分支时整块不渲染 -->
+        <button
+          v-if="gitInfo?.repo && gitName"
+          type="button"
+          class="composer__git"
+          :title="gitTitle"
+          @click="onCopyBranch"
+        >
+          <NIcon :size="15"><GitBranchOutline /></NIcon>
+          <span class="composer__git-name">{{ gitName }}</span>
+          <span v-if="gitInfo?.dirty" class="composer__git-dirty" aria-hidden="true" />
+        </button>
+
+        <!-- 权限档位：只读 / 每次确认 / 免确认。改的是「要不要确认」，
+             不改沙箱可写边界（越界写仍要提权） -->
+        <NDropdown
+          :options="permissionOptions"
+          :render-label="renderPermissionLabel"
+          :theme-overrides="{ optionHeightMedium: '56px' }"
+          trigger="click"
+          placement="top-start"
+          @select="onPermissionSelect"
+        >
+          <button
+            type="button"
+            class="composer__permission"
+            :class="{
+              'composer__permission--readonly': permissionMode === 'readonly',
+              'composer__permission--auto': permissionMode === 'auto'
+            }"
+            :title="permissionHint"
+          >
+            <NIcon :size="14"><component :is="permissionIcon" /></NIcon>
+            <span class="composer__permission-label">{{ permissionLabel }}</span>
+            <NIcon :size="12" class="composer__permission-caret"><ChevronDownOutline /></NIcon>
+          </button>
+        </NDropdown>
         <!-- 技能选择：点按钮展开已启用技能，多选 chips；点击已选项可取消。
              技能总开关关闭（settings.skillsEnabled）时禁用，与 Agent 工具注入保持一致。
              无可选技能时不展开空下拉，点击给出引导提示 -->
@@ -640,7 +853,7 @@ function onKeydown(e: KeyboardEvent): void {
   border-radius: var(--radius-lg);
   background: var(--bg);
   box-shadow: var(--shadow-sm);
-  padding: 6px 8px 6px;
+  padding: 8px 10px 6px;
   transition:
     border-color 0.15s ease,
     box-shadow 0.15s ease;
@@ -776,6 +989,90 @@ function onKeydown(e: KeyboardEvent): void {
   color: var(--primary);
   background: color-mix(in srgb, var(--primary) 10%, transparent) !important;
 }
+/* Git 分支胶囊：这是「信息」不是「动作」，所以无边框、悬停才提亮；
+   点击复制分支名，脏标记用一个小圆点而不是文字，避免工具条变成状态栏 */
+.composer__git {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  max-width: 172px;
+  padding: 0 5px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-3);
+  font-size: 12px;
+  cursor: pointer;
+}
+.composer__git:hover {
+  color: var(--text-1);
+  background: color-mix(in srgb, var(--text-3) 8%, transparent);
+}
+.composer__git-name {
+  max-width: 132px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.composer__git-dirty {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--warning);
+  flex-shrink: 0;
+}
+/* 权限胶囊：默认低调；免确认转警示色（用户需要知道自己关掉了确认），
+   只读用虚线边表示「能力被收窄」 */
+.composer__permission {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid color-mix(in srgb, var(--text-3) 26%, transparent);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-2);
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    border-color 0.15s ease,
+    color 0.15s ease,
+    background 0.15s ease;
+}
+.composer__permission:hover {
+  border-color: color-mix(in srgb, var(--primary) 45%, transparent);
+  color: var(--text-1);
+}
+.composer__permission--auto {
+  color: var(--warning);
+  border-color: color-mix(in srgb, var(--warning) 45%, transparent);
+  background: color-mix(in srgb, var(--warning) 10%, transparent);
+}
+.composer__permission--auto:hover {
+  color: var(--warning);
+  border-color: color-mix(in srgb, var(--warning) 65%, transparent);
+}
+.composer__permission--readonly {
+  color: var(--text-3);
+  border-style: dashed;
+}
+.composer__permission-caret {
+  opacity: 0.55;
+  margin-left: -1px;
+}
+/* 窄窗口：收起文字只留图标，工具条不被挤成两行（title 里仍有完整说明） */
+@media (max-width: 820px) {
+  .composer__permission-label,
+  .composer__git-name {
+    display: none;
+  }
+  .composer__permission {
+    padding: 0 6px;
+  }
+}
 /* 语音对话开关：开启态主色填充 + 呼吸光环 */
 .composer__voice:hover:not(.composer__voice--active) {
   color: var(--primary);
@@ -842,7 +1139,7 @@ function onKeydown(e: KeyboardEvent): void {
 .composer__input :deep(.n-input__textarea-el),
 .composer__input :deep(.n-input__placeholder),
 .composer__input :deep(.n-input__textarea-mirror) {
-  padding: 6px 0;
+  padding: 8px 0;
   line-height: 1.6;
 }
 /* 工具条三段：左「怎么发」/ 中「谁来答」/ 右「发出去」。

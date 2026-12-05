@@ -203,21 +203,42 @@ const DANGEROUS_TOOLS = new Set(['write_file', 'edit_file', 'bash', 'install_ski
 - 用户点「本会话允许」后：同 `server/tool` 的后续调用自动放行。
 - 无持久白名单（MCP 工具动态发现，路径 always 无意义）。
 
-### 6.6 自动放行机制（isRunAutoAllowed）
+### 6.6 会话权限档位（输入框胶囊，2026-12-05）
+
+**源码**：`shared/permission-mode.ts`、`agent/runtime/session-permission.ts`、`permission.ts`
+
+输入框工具条上提供三档，按会话存内存（`Map<sessionId, mode>`），删除会话时随 `clearSessionPermissions` 一起清掉：
+
+| 档位       | 行为                                                                    |
+| ---------- | ----------------------------------------------------------------------- |
+| `readonly` | 危险工具一律拦截并返回 `read_only` 结局；唯一例外是 bash 的只读简单命令 |
+| `ask`      | 默认档位，即历史行为：可写边界内放行、越界/未命中白名单时询问           |
+| `auto`     | 等价于对本会话开启「跳过工具确认」；`hardAsk` 仍强制确认                |
+
+判定顺序（`createBeforeToolCallHook`）：计划模式 → **只读档位** → 常规决策 → 自动放行。
+只读必须排在自动放行之前，否则「只读 + 计划已批准/定时任务」会互相抵消。
+
+两条边界：
+
+- 档位**只影响是否确认，不改变沙箱可写边界**。选「免确认」也不会自动批准沙箱提权——越界写仍走提权流程，`docs/sandbox-escalation-design.md` 的红线不被绕过。
+- 只读拦截返回的是 `read_only` 分类结局（`[权限：只读会话 · 请勿重试]`），让模型不要把「用户这次不想改」当成执行失败去改写重试。
+
+### 6.7 自动放行机制（isRunAutoAllowed）
 
 **源码**：permission.ts 第 188–202 行
 
-三个条件**任一生效**即免确认：
+以下条件**任一生效**即免确认（会话档位优先）：
 
 | 条件                              | 说明                                 |
 | --------------------------------- | ------------------------------------ |
+| 会话档位为 `auto`                 | 用户在输入框选了「免确认」           |
 | `isPlanRunAutoAllow(sessionId)`   | 用户批准了 exit_plan_mode 提交的计划 |
 | `isVoiceAutoApprove?.()`          | 语音模式无确认 UI 入口，自动放行     |
 | `SETTING_PERMISSION_AUTO_APPROVE` | 全局设置「跳过工具确认」开启         |
 
 **硬约束**：`hardAsk=true`（破坏性命令）**不受任何自动放行覆盖**（第 278–279 行，检查在 `isRunAutoAllowed` 之前）。
 
-### 6.7 破坏性命令 deny 兜底
+### 6.8 破坏性命令 deny 兜底
 
 decision 为 `ask` 且 `hardAsk=true` 时（permission.ts 第 278–279 行）：
 
@@ -233,7 +254,7 @@ if (!decision.hardAsk && isRunAutoAllowed(sessionId, isVoiceAutoApprove)) return
 
 破坏性命令永远弹确认。
 
-### 6.8 权限确认交互流程
+### 6.9 权限确认交互流程
 
 **源码**：permission.ts 第 282–316 行
 

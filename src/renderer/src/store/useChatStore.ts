@@ -16,6 +16,7 @@ import type {
 } from '../service/chat-events'
 import type { ModelKey, ThinkingLevel } from '@main/agent/types'
 import { formatModelKey, isThinkingLevel, parseModelKey } from '@shared/app-config'
+import type { SessionPermissionMode } from '@shared/permission-mode'
 import type { Message as DbMessage } from '@main/database'
 
 // 重新导出容器与工具状态类型，保持既有 import 路径（如 ToolCallCard）不变。
@@ -481,7 +482,12 @@ export const useChatStore = defineStore('chat', () => {
     text: string,
     attachments?: ComposerAttachment[],
     skills?: string[],
-    options?: { voice?: boolean; voiceFast?: boolean }
+    options?: {
+      voice?: boolean
+      voiceFast?: boolean
+      /** 会话权限档位：临时态新建会话时一并写入主进程（已有会话由输入框直接设置） */
+      permissionMode?: SessionPermissionMode
+    }
   ): Promise<void> {
     const trimmed = text.trim()
     const images = toImageBlocks(attachments)
@@ -518,6 +524,15 @@ export const useChatStore = defineStore('chat', () => {
           thinkingLevel: current.value?.thinkingLevel
         })
         sessionId = session.id
+        // 权限档位：用户选档时还没有 sessionId（临时态），落库后在这里补写。
+        // 失败不阻断发送——回落到默认「每次确认」比让消息发不出去更好。
+        if (options?.permissionMode && options.permissionMode !== 'ask') {
+          try {
+            await mainClient.agent.setPermissionMode(sessionId, options.permissionMode)
+          } catch {
+            /* 档位写入失败按默认档位继续 */
+          }
+        }
         // 临时态迁移为真实会话：抢占在途 loadSession 落地
         sessionRequestSeq++
         currentSessionId.value = sessionId

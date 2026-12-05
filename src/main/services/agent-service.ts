@@ -65,6 +65,11 @@ import {
   DEFAULT_AUTO_COMPRESS_THRESHOLD
 } from '../agent/types'
 import { resolveSessionWorkdir } from '../agent/runtime/workdir'
+import {
+  getSessionPermissionMode,
+  setSessionPermissionMode
+} from '../agent/runtime/session-permission'
+import { isSessionPermissionMode, type SessionPermissionMode } from '@shared/permission-mode'
 import { refreshShellEnv } from '../utils/shell-env'
 import { notifyAgentFinished } from '../infra/notifier'
 import { isDeepEqual } from '../utils/deep-equal'
@@ -1036,6 +1041,27 @@ export class AgentService extends IpcService {
   /** 触发 Windows 沙箱供给（弹一次 UAC；macOS/Linux 调用返回错误）。 */
   provisionWindowsSandbox(): ReturnType<typeof provisionWindowsSandbox> {
     return provisionWindowsSandbox()
+  }
+
+  // ==================== 会话级权限档位 ====================
+
+  /**
+   * 读取会话权限档位。
+   * 内存态：应用重启后回到默认「每次确认」，不把上次的宽松姿态带进新进程。
+   */
+  async getPermissionMode(sessionId: string): Promise<SessionPermissionMode> {
+    return getSessionPermissionMode(sessionId)
+  }
+
+  /**
+   * 设置会话权限档位（只读 / 每次确认 / 免确认）。
+   * 档位只影响「是否还要人工确认」，**不改变沙箱可写边界**：越界写仍走提权申请。
+   */
+  async setPermissionMode(sessionId: string, mode: SessionPermissionMode): Promise<void> {
+    if (!isSessionPermissionMode(mode)) {
+      throw new Error(`未知的权限档位：${String(mode)}`)
+    }
+    setSessionPermissionMode(sessionId, mode)
   }
 
   /** 驱逐内存中的 Agent 实例（设置变更后调用，使新设置在下一轮生效）。 */

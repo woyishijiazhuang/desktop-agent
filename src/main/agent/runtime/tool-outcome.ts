@@ -20,6 +20,7 @@ export const TOOL_OUTCOME_KINDS = [
   'approval_timeout',
   'aborted',
   'plan_mode',
+  'read_only',
   'sandbox_denied',
   'runtime_missing',
   'tool_disabled',
@@ -42,6 +43,7 @@ const OUTCOME_LABELS: Record<ToolOutcomeKind, string> = {
   approval_timeout: '权限：确认超时 · 已按拒绝处理 · 请勿重试',
   aborted: '已中断 · 请立即停止',
   plan_mode: '计划模式拦截',
+  read_only: '权限：只读会话 · 请勿重试',
   sandbox_denied: '沙箱：越界被拒',
   runtime_missing: '运行环境缺失',
   tool_disabled: '工具已停用',
@@ -85,6 +87,19 @@ export const toolOutcomes = {
   planMode: (): ToolOutcome => ({
     kind: 'plan_mode',
     detail: '当前处于计划模式：请先调用 exit_plan_mode 提交计划并获得用户批准后再执行操作。'
+  }),
+  /**
+   * 只读会话拦截（用户在输入框把权限档位切到了「只读」）。
+   *
+   * 这是用户对**整个会话**的明确姿态，不是单次拒绝：模型不该改写命令/换路径重试，
+   * 也不该反复申请；正确做法是把「需要写入」这件事告诉用户，由用户自己决定是否切换档位。
+   */
+  readOnlyMode: (toolName: string): ToolOutcome => ({
+    kind: 'read_only',
+    detail:
+      `当前会话处于只读模式，「${toolName}」未执行。**这不是命令写错或权限不足**，` +
+      '改写命令、换路径、拆成多条都不会生效。请把需要写入的内容或命令原文告诉用户，' +
+      '等用户在输入框把权限切到「每次确认」后再继续。'
   }),
   /**
    * 沙箱越界被拒（提权未开启 / 被拒绝 / 关闭总开关时使用）。

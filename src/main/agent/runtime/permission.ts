@@ -7,6 +7,11 @@ import { createLogger } from '../../utils/log'
 import { isPlanMode, isPlanRunAutoAllow } from './plan-mode'
 import { isScheduledAutoAllow } from './schedule-auto-allow'
 import {
+  clearSessionPermissionMode,
+  getSessionPermissionMode,
+  readonlyBlocksTool
+} from './session-permission'
+import {
   getSessionWriteBoundary,
   isPathWithinAny,
   getSessionFsPolicy,
@@ -263,8 +268,13 @@ async function decideFile(sessionId: string, path: string): Promise<ToolDecision
   return { decision: 'ask', hardAsk: false, target: path }
 }
 
-/** run 是否处于自动放行态（计划已批准 / 定时任务 / 语音 run / 「跳过工具确认」任一生效）。 */
+/** run 是否处于自动放行态（会话免确认 / 计划已批准 / 定时任务 / 语音 run / 「跳过工具确认」任一生效）。 */
 function isRunAutoAllowed(sessionId: string, isVoiceAutoApprove?: () => boolean): boolean {
+  // 会话级档位优先：它是用户在输入框上刚刚做的显式选择
+  if (getSessionPermissionMode(sessionId) === 'auto') {
+    log.debug('会话档位「免确认」：危险工具自动放行（破坏性命令与改设置除外）', { sessionId })
+    return true
+  }
   if (isPlanRunAutoAllow(sessionId)) {
     log.debug('计划已批准：本轮危险工具自动放行', { sessionId })
     return true
@@ -496,19 +506,28 @@ export function createBeforeToolCallHook(
   return async (ctx, signal) => {
     const { toolCall } = ctx
     if (!DANGEROUS_TOOLS.has(toolCall.name)) return undefined
+    const args = ctx.args as { command?: string; path?: string } | undefined
 
     // 计划模式：危险工具一律拦截，引导先提交计划（exit_plan_mode 审批）。
     // 例外：bash 的只读简单命令（ls / git status 等）在规划期放行，便于探索代码库。
     if (isPlanMode(sessionId)) {
       if (toolCall.name === 'bash') {
-        const command = (ctx.args as { command?: string }).command?.trim() ?? ''
+        const command = args?.command?.trim() ?? ''
         if (evaluateReadonlyBash(command)) return undefined
       }
       log.info('计划模式拦截危险工具', { sessionId, toolName: toolCall.name })
       return blockFromOutcome(toolOutcomes.planMode())
     }
 
-    const args = ctx.args as { command?: string; path?: string } | undefined
+    // 只读档位：用户声明「这次只看不动」。整类写操作直接拦下（不做确认，也不允许改写重试），
+    // 只读 bash 例外。注意顺序：必须在 run 自动放行之前，否则「只读 + 定时/计划」会互相抵消。
+    const readonlyCommand =
+      toolCall.name === 'bash' && evaluateReadonlyBash(args?.command?.trim() ?? '')
+    if (readonlyBlocksTool(getSessionPermissionMode(sessionId), toolCall.name, readonlyCommand)) {
+      log.info('只读档位拦截危险工具', { sessionId, toolName: toolCall.name })
+      return blockFromOutcome(toolOutcomes.readOnlyMode(toolCall.name))
+    }
+
     let decision: ToolDecision
     if (toolCall.name === 'bash') {
       decision = decideBash(sessionId, args?.command?.trim() ?? '')
@@ -671,6 +690,8 @@ export function clearSessionPermissions(sessionId: string): void {
   sessionFileAllow.delete(sessionId)
   sessionMcpAllow.delete(sessionId)
   clearSessionSandboxGrants(sessionId)
+  // 档位同样按会话存内存：会话删掉后必须一起清，避免 sessionId 复用时继承上次的姿态
+  clearSessionPermissionMode(sessionId)
 }
 
 /** 写入持久白名单（仅 bash 且未命中破坏性命令；deny 兜底不可被白名单覆盖）。 */

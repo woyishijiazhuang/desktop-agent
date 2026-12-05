@@ -18,6 +18,7 @@ import PlanProgressBar from '@renderer/components/flow/PlanProgressBar.vue'
 import FilePreviewPanel from '@renderer/components/preview/FilePreviewPanel.vue'
 import { useSessionStore } from '@renderer/store/useSessionStore'
 import { useChatStore, type ComposerAttachment } from '@renderer/store/useChatStore'
+import type { SessionPermissionMode } from '@shared/permission-mode'
 import { useSettingsStore } from '@renderer/store/useSettingsStore'
 import { useModelConfigsStore } from '@renderer/store/useModelConfigsStore'
 import { usePreviewStore } from '@renderer/store/usePreviewStore'
@@ -147,8 +148,13 @@ function onGlobalKeydown(e: KeyboardEvent): void {
   }
 }
 
-function onSend(text: string, attachments?: ComposerAttachment[], skills?: string[]): void {
-  void chatStore.send(text, attachments, skills)
+function onSend(
+  text: string,
+  attachments?: ComposerAttachment[],
+  skills?: string[],
+  permissionMode?: SessionPermissionMode
+): void {
+  void chatStore.send(text, attachments, skills, permissionMode ? { permissionMode } : undefined)
 }
 
 function onAbort(): void {

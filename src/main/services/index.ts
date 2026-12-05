@@ -14,6 +14,7 @@ import { WorkspaceService } from './workspace-service'
 import { VoiceService } from './voice-service'
 import { UpdateService } from './update-service'
 import { ScheduleService } from './schedule-service'
+import { GitService } from './git-service'
 import { setWindowCloseGuard } from '../infra/window-manager'
 import { clearSessionPermissions } from '../agent/runtime/permission'
 import { bashSessionManager } from '../agent/runtime/bash-session'
@@ -37,7 +38,8 @@ export const ipcMainServices = initializeIpcMainServices([
   WorkspaceService,
   VoiceService,
   UpdateService,
-  ScheduleService
+  ScheduleService,
+  GitService
 ])
 void ipcMainServices
 log.debug('IPC services 已注册', {
@@ -55,7 +57,8 @@ log.debug('IPC services 已注册', {
     'workspace',
     'voice',
     'update',
-    'schedule'
+    'schedule',
+    'git'
   ]
 })
 
