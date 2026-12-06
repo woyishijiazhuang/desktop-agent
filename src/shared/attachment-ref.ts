@@ -7,7 +7,8 @@
  *
  * 尺寸编码进引用串而不是 content block 字段：pi-ai 的 ImageContent 只有
  * type / data / mimeType 三个字段，额外字段在转发给提供方时行为不确定；
- * 而 token 估算（按 w*h/750）必须在没有图片本体时也能算准，纯字符串解析即可。
+ * 而 token 估算（按 ⌈w/28⌉×⌈h/28⌉ 视觉图块）必须在没有图片本体时也能算准，
+ * 纯字符串解析即可（算法见 @shared/token 的 estimateContentTokens）。
  *
  * 放在 shared 而不是 main：token 估算在主进程、附件展示在渲染层，两边都要解析，
  * 且 token.ts 属于底层工具，不该反向依赖 agent/context（那里会引入 db 与 electron）。

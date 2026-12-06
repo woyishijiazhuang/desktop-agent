@@ -186,8 +186,9 @@ function imagePlaceholder(ref: string): string {
  * 把 content 里的本地图片引用按「最近 N 张」策略处理：
  * - 最近的 keep 张 → 读盘还原 base64（模型直接可见）
  * - 更早的 → 替换为带路径的文本占位（模型需要时 read_file 重看）
- * total/remaining 由调用方（rowsToAgentMessages）跨消息统一计数，
- * 保证「最近」是整段历史意义上的最近，而不是每条消息各自最近。
+ * remaining 由调用方（rowsToAgentMessages）跨消息统一计数，保证「最近」是整段历史
+ * 意义上的最近；同一条消息内部也按**从后往前**分配，一次拖 20 张图时保留的是最后 6 张，
+ * 而不是这段里最早的那 6 张（后者与「最近」正好相反）。
  */
 async function resolveLocalImages(
   msg: AgentMessage,
@@ -195,18 +196,25 @@ async function resolveLocalImages(
 ): Promise<AgentMessage> {
   const content = (msg as { content: unknown }).content
   if (!Array.isArray(content)) return msg
-  let changed = false
+  const imageIndexes: number[] = []
+  content.forEach((b, i) => {
+    const block = b as { type?: string; data?: unknown }
+    if (block.type === 'image' && typeof block.data === 'string' && isLocalFileRef(block.data)) {
+      imageIndexes.push(i)
+    }
+  })
+  if (imageIndexes.length === 0) return msg
+  // 额度发给**最后**几张：从末尾往前取 min(剩余配额, 本条图片数) 个下标
+  const toKeep = Math.min(keep.remaining, imageIndexes.length)
+  keep.remaining -= toKeep
+  const keepIndexes = new Set(imageIndexes.slice(imageIndexes.length - toKeep))
   const blocks = await Promise.all(
-    content.map(async (b) => {
-      const block = b as { type?: string; data?: unknown; mimeType?: string }
-      if (block.type !== 'image' || typeof block.data !== 'string' || !isLocalFileRef(block.data)) {
-        return b
-      }
-      changed = true
-      if (keep.remaining <= 0) {
+    content.map(async (b, i) => {
+      if (!keepIndexes.has(i)) {
+        const block = b as { data: string }
         return { type: 'text' as const, text: imagePlaceholder(block.data) }
       }
-      keep.remaining -= 1
+      const block = b as { data: string }
       // 读盘失败（附件被清理/手动删除）不能让整条历史挂掉：退化成占位文本
       try {
         const data = await readAttachmentBase64(fileRefToKey(block.data))
@@ -216,7 +224,6 @@ async function resolveLocalImages(
       }
     })
   )
-  if (!changed) return msg
   return { ...msg, content: blocks } as AgentMessage
 }
 

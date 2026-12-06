@@ -6,11 +6,12 @@ import { mainClient } from '@renderer/utils/main-client'
 /** 附件大小上限（与主进程一致）。 */
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024
 /**
- * 纯文本「直接读成字符串」的上限。超过则改走「原始字节落盘 + 路径引用」：
- * 读进来动辄几十万字符，内联进消息等于几万 tokens 永久驻留。
+ * 纯文本「直接读成字符串内联」的上限，与主进程的 INLINE_MAX_BYTES 对齐。
+ * 超过则改走「原始字节落盘 + 路径引用」，不在这里解码：读进来动辄几十万字符，
+ * 内联进消息等于几万 tokens 永久驻留，且 GBK / UTF-16 文件会被 UTF-8 解码毁掉。
  */
-const MAX_TEXT_BYTES = 256 * 1024
-/** 落盘型附件（文档 / 超大文本）的上限。 */
+const INLINE_TEXT_BYTES = 8 * 1024
+/** 落盘型附件（文档 / 大文本）的上限。 */
 const MAX_DOC_BYTES = 20 * 1024 * 1024
 
 /** 一律落盘、由模型按需 read_file 解析的文档扩展名（与主进程 doc-parser 保持一致）。 */
@@ -38,8 +39,9 @@ function readAsBase64(file: File): Promise<string> {
 }
 
 /**
- * 附件管理 composable：收集待发送的图片 / 纯文本 / 文档附件。
- * - 图片转 dataURL（base64），文档经主进程 mdize 解析为 Markdown，剪贴板截图兜底走主进程
+ * 附件管理 composable：收集待发送的图片 / 文本 / 文档附件。
+ * - 图片转 dataURL（base64），剪贴板截图兜底走主进程
+ * - 小文本（≤ INLINE_TEXT_BYTES）内联，文档与大文本只传原始字节、由主进程落盘给路径
  * - 支持拖拽 / 粘贴 / 文件选择三种收集入口
  * - 图片输入受模型多模态能力约束（imageDisabled 由调用方实时传入）
  */
@@ -61,7 +63,7 @@ export function useAttachments(options: {
   /** 拖拽悬停高亮。 */
   const dragOver = ref(false)
 
-  /** 从 File 对象读取为附件：图片转 dataURL，文档走主进程解析，文本直读。 */
+  /** 从 File 对象读取为附件：图片转 dataURL，小文本内联，文档与大文本走字节通道。 */
   function addFile(file: File): void {
     const isImage = file.type.startsWith('image/')
     if (isImage) {
@@ -92,19 +94,30 @@ export function useAttachments(options: {
       reader.readAsDataURL(file)
       return
     }
-    // 文档（docx/pdf/xlsx/pptx/csv）与超大纯文本：原文落盘，AI 按需 read_file
+    // 文档（docx/pdf/xlsx/pptx/csv）与超过内联阈值的纯文本：原文落盘，AI 按需 read_file
     if (isDocumentName(file.name)) {
       void addAttachmentFile(file)
       return
     }
-    if (file.size > MAX_TEXT_BYTES) {
-      // 超大文本不再直接拒绝：落盘后模型可用 offset/limit 分段读，比「读不进上下文就丢弃」有用
+    // 超过内联阈值的文本不再读成字符串：走「原始字节」通道落盘，避免 UTF-8 解码
+    // 把 GBK / UTF-16 的日志与源码转成乱码副本（落盘的是解码再编码的字节）。
+    if (file.size > INLINE_TEXT_BYTES) {
       void addAttachmentFile(file)
       return
     }
-    const reader = new FileReader()
-    reader.onload = () => {
-      const content = reader.result as string
+    void addInlineText(file)
+  }
+
+  /**
+   * 小文本附件：读成字符串供内联，**同时**带上原始字节。
+   *
+   * 带字节是为了让 main 在「行数超限 / 累计超预算」放弃内联、改落盘时，
+   * 写下去的是原文件字节而不是 UTF-8 重编码后的字符串——否则一个 GBK 的
+   * 小日志会被转成乱码留在磁盘上，模型 read_file 读回来也还是乱码。
+   */
+  async function addInlineText(file: File): Promise<void> {
+    try {
+      const [content, bytesBase64] = await Promise.all([file.text(), readAsBase64(file)])
       if (content.includes('\u0000')) {
         options.message.error('不支持的二进制文件，仅支持图片、文档与纯文本文件')
         return
@@ -114,11 +127,14 @@ export function useAttachments(options: {
         kind: 'file',
         name: file.name,
         size: file.size,
-        text: content
+        text: content,
+        bytesBase64
       })
+    } catch (err) {
+      options.message.error(
+        `读取文件失败（${file.name}）：${err instanceof Error ? err.message : err}`
+      )
     }
-    reader.onerror = () => options.message.error(`读取文件失败：${file.name}`)
-    reader.readAsText(file)
   }
 
   /**

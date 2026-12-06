@@ -18,7 +18,7 @@ const log = createLogger('attachment')
  *   - DB 态：`file:{sessionId}/{uuid}.{ext}#{w}x{h}`（file: 前缀标记本地引用，`#` 后是像素尺寸）
  *
  * 尺寸进引用串而不是 block 字段：pi-ai 的 ImageContent 只有 type/data/mimeType，
- * 额外字段在转发给提供方时行为不确定；而 token 估算（按 w*h/750）必须在没有图片本体时也算得准，
+ * 额外字段在转发给提供方时行为不确定；而 token 估算（按 ⌈w/28⌉×⌈h/28⌉ 图块，见 @shared/token）必须在没有图片本体时也算得准，
  * 所以把尺寸编码进 data 字符串，纯字符串解析即可，零 IO、零类型改动。
  *
  * 转换职责：
