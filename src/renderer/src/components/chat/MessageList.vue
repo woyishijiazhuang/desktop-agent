@@ -28,6 +28,9 @@ import { provideStickToBottomPause } from '@renderer/composables/useStickToBotto
 import { useChatStore } from '@renderer/store/useChatStore'
 import { useFileHistoryStore } from '@renderer/store/useFileHistoryStore'
 import { useSettingsStore } from '@renderer/store/useSettingsStore'
+import { useWindowStore } from '@renderer/store/useWindowStore'
+import { indexTurnArtifacts } from './turnArtifacts'
+import { decideStick } from './stickDecision'
 import type { RevertTarget } from '@renderer/store/useFileHistoryStore'
 
 const props = defineProps<{
@@ -167,7 +170,12 @@ function cachedRow(
   return row
 }
 
-const layout = computed<LayoutRow[]>(() => {
+/**
+ * 「每条消息一行」的原始布局（未做简约模式折叠）。
+ * 产物按轮聚合（turnArtifacts）必须基于这一层：简约模式会把中间步骤收进工作条，
+ * 那些行在 layout 里已不存在，但它们的写文件记录仍属于本轮产物。
+ */
+const messageRows = computed<LayoutItem[]>(() => {
   const resultByCall = new Map<string, ToolResultMessage>()
   for (const item of keyed.value) {
     const m = item.message as { role?: string }
@@ -222,7 +230,31 @@ const layout = computed<LayoutRow[]>(() => {
       out.push(cachedRow(item.message, item.id, undefined, m.id === boundary))
     }
   }
+  return out
+})
 
+const windowStore = useWindowStore()
+
+/**
+ * 本轮产物：只在轮尾 assistant 行展示一次（见 turnArtifacts.ts 的说明）。
+ * 数据源是文件变更记录（write_file/edit_file 一定有路径）+ 回复里的 file:// 链接，
+ * 与 MessageBox 原先的单条统计同一口径，但聚合范围扩到「整轮」并去掉同轮重复。
+ */
+const turnArtifacts = computed(() =>
+  indexTurnArtifacts(
+    messageRows.value.map((r) => ({
+      id: r.id,
+      message: r.message as { role?: string; content?: unknown }
+    })),
+    {
+      workdir: windowStore.state.workdir,
+      changePath: (callId) => fileHistoryStore.getItem(props.sessionId, callId)?.path
+    }
+  )
+)
+
+const layout = computed<LayoutRow[]>(() => {
+  const out = messageRows.value
   if (settingsStore.chatDisplayMode !== 'compact') return out
 
   const rows: LayoutRow[] = []
@@ -427,6 +459,10 @@ watch(
 const unseenCount = ref(0)
 /** 是否跟随内容增长滚底。 */
 let stick = false
+/** 最近一次「跟随」写下的 scrollTop：判断是否真的被用户上滚（见 syncStickState）。 */
+let stickTop = 0
+/** 最近一次「跟随」时的 scrollHeight：内容变矮（卡片自动收起）会把 scrollTop 向下夹紧。 */
+let stickHeight = 0
 /** 生成结束延迟解除跟随的 rAF id。 */
 let stickRaf = 0
 let contentObserver: ResizeObserver | null = null
@@ -524,10 +560,45 @@ function jumpToOutline(mid: number): void {
   flashRow(el, row)
 }
 
-/** 滚动位置变化后同步粘底跟随状态（近底则跟随，上滚则解除）。 */
+/**
+ * 滚动位置变化后同步粘底跟随状态。
+ *
+ * 不能简单用「距底 > 70px 就解除跟随」：内容**瞬间变高**时（工具报错卡片自动展开、
+ * 长结果一次性注入），距底会在一帧内被推到 70px 之外，而此刻 scrollTop 可能还没变
+ * （浏览器尚未派发滚动事件）——旧逻辑据此判定「用户上滚了」，于是彻底解除跟随，
+ * 之后再怎么增长都不滚，表现为「偶发不滚动」，且越大的突变（报错卡）越容易触发。
+ *
+ * 现在的判据是「相对上次跟随写入位置是否明显上移」：
+ * - 内容变高（scrollTop 未变小）→ 位置没退，继续跟随；
+ * - 真的被用户上滚（scrollTop 比 stickTop 小一个容差以上）→ 解除；
+ * - 本来就不在跟随时，靠近底部（用户自己滚回来了）→ 恢复跟随。
+ * wheel / 触摸 / 键盘这些**明确的用户意图**另有监听直接解除（见 onUserScrollUp），
+ * 保证内容持续增长时用户上滚不会被这里「保持跟随」的逻辑拽回去。
+ */
 function syncStickState(el: HTMLElement): void {
   updateNearBottom(el)
-  stick = isNearBottom.value
+  // 判定本身是纯函数（stickDecision.ts），这里有副作用的是把新基线写回模块变量
+  const next = decideStick(
+    { stick, stickTop, stickHeight },
+    { scrollTop: el.scrollTop, scrollHeight: el.scrollHeight, nearBottom: isNearBottom.value }
+  )
+  stick = next.stick
+  stickTop = next.stickTop
+  stickHeight = next.stickHeight
+}
+
+/**
+ * 明确的用户「向上浏览」意图：滚轮上滑 / 触摸拖动 / PageUp·Home·↑。
+ * 这些事件不会由内容增长产生，可直接解除跟随；交给 syncStickState 的
+ * 几何判定只在没有意图信号时兜底（拖动滚动条）。
+ */
+function onUserScrollUp(e: Event): void {
+  if (e.type === 'wheel' && (e as WheelEvent).deltaY >= 0) return
+  if (e.type === 'keydown') {
+    const key = (e as KeyboardEvent).key
+    if (key !== 'PageUp' && key !== 'Home' && key !== 'ArrowUp') return
+  }
+  if (stick) stick = false
 }
 
 /** 滚动事件：近底部恢复跟随，上滚解除；沉降窗口内用户主动滚动则放弃锚定。 */
@@ -548,6 +619,8 @@ function scrollToBottom(): void {
   const el = scrollRef.value
   if (!el) return
   el.scrollTop = el.scrollHeight
+  stickTop = el.scrollTop
+  stickHeight = el.scrollHeight
   isNearBottom.value = true
   unseenCount.value = 0
   stick = true
@@ -602,6 +675,8 @@ function applyContentResize(): void {
   updateOutlineActive()
   if (stick) {
     el.scrollTop = el.scrollHeight
+    stickTop = el.scrollTop
+    stickHeight = el.scrollHeight
     return
   }
   if (settleAnchor) {
@@ -724,7 +799,11 @@ let sentinelObserver: IntersectionObserver | null = null
 let scrollListenerEl: HTMLElement | null = null
 
 function detachScrollListener(): void {
-  scrollListenerEl?.removeEventListener('scroll', onScroll)
+  if (!scrollListenerEl) return
+  scrollListenerEl.removeEventListener('scroll', onScroll)
+  scrollListenerEl.removeEventListener('wheel', onUserScrollUp)
+  scrollListenerEl.removeEventListener('touchmove', onUserScrollUp)
+  scrollListenerEl.removeEventListener('keydown', onUserScrollUp)
   scrollListenerEl = null
 }
 
@@ -743,6 +822,10 @@ watch(
     const el = scrollRef.value
     if (el) {
       el.addEventListener('scroll', onScroll, { passive: true })
+      // 用户意图信号：内容增长不会产生这些事件，可安全地直接解除跟随
+      el.addEventListener('wheel', onUserScrollUp, { passive: true })
+      el.addEventListener('touchmove', onUserScrollUp, { passive: true })
+      el.addEventListener('keydown', onUserScrollUp)
       scrollListenerEl = el
     }
     sentinelObserver?.disconnect()
@@ -997,6 +1080,11 @@ watch(
                 :matched-tool-results="item.matchedToolResults"
                 :is-last-message="i === layout.length - 1"
                 :revert-target="revertTargets.get(item.id) ?? null"
+                :turn-artifacts="
+                  isBusy && i === layout.length - 1
+                    ? undefined
+                    : turnArtifacts.pathsByTailId.get(item.id)
+                "
                 @regenerate="emit('regenerate')"
               />
               <!-- 压缩分界：在该条（或分界 toolResult 所并入的工具卡）之后插入分界卡片 -->
@@ -1010,7 +1098,11 @@ watch(
             <WaitingRow :active="showWaitingRow" :since="waitingSince" />
             <!-- 会话收尾：本会话改动过的文件汇总（散落的工具行在此收敛成一份清单）。
                  生成中不出现（文件还在变），文件为空时组件自身不渲染。 -->
-            <SessionFilesCard v-if="!isBusy && sessionId" :session-id="sessionId" />
+            <SessionFilesCard
+              v-if="!isBusy && sessionId"
+              :session-id="sessionId"
+              :artifact-paths="turnArtifacts.allPaths"
+            />
           </div>
         </NScrollbar>
 

@@ -21,7 +21,11 @@ import { fileIconOf } from '@renderer/utils/fileIcon'
  * 默认收起为一行（数量 + 新建/修改 + 最近文件），点击展开按目录分组列出；
  * 每行点击直接走预览面板，不另开入口。
  */
-const props = defineProps<{ sessionId: string }>()
+const props = defineProps<{
+  sessionId: string
+  /** 本轮/各轮已作为「产物卡片」展示过的路径；全覆盖时本卡片不再重复展示。 */
+  artifactPaths?: string[]
+}>()
 
 const fileHistoryStore = useFileHistoryStore()
 const artifactStore = useArtifactStore()
@@ -51,6 +55,19 @@ watch(
   },
   { immediate: true }
 )
+
+/**
+ * 本卡的清单是否已被产物卡片完全覆盖。
+ *
+ * 产物卡片（output/ 下的交付文件）本身就在消息末尾、点击即预览；此时再在会话末尾
+ * 重复一遍同样的文件，用户会看到「两种样式的同一份清单」。所以只有当这里还有
+ * 产物卡片没展示的改动（源码、配置、非 output/ 目录）时，才作为「补充清单」出现。
+ */
+const fullyCovered = computed(() => {
+  const shown = new Set((props.artifactPaths ?? []).map((p) => normalizeLocalPath(p).toLowerCase()))
+  if (files.value.length === 0) return false
+  return files.value.every((f) => shown.has(normalizeLocalPath(f.path).toLowerCase()))
+})
 
 /** 已确认不存在的文件（未查询到 = undefined，按可点处理；stat 结果为 exists=false 才算缺失）。 */
 function missing(path: string): boolean {
@@ -117,7 +134,7 @@ function onOpen(f: SessionFileEntry): void {
 </script>
 
 <template>
-  <section v-if="files.length > 0" class="files-card">
+  <section v-if="files.length > 0 && !fullyCovered" class="files-card">
     <button
       class="files-card__head"
       type="button"

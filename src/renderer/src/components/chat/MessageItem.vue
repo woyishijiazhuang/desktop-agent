@@ -37,7 +37,6 @@ import ArtifactStrip from './ArtifactStrip.vue'
 import { useChatStore } from '@renderer/store/useChatStore'
 import { usePreviewStore } from '@renderer/store/usePreviewStore'
 import { useFileHistoryStore } from '@renderer/store/useFileHistoryStore'
-import { useWindowStore } from '@renderer/store/useWindowStore'
 import type { RevertTarget } from '@renderer/store/useFileHistoryStore'
 import type { FileChangeItem } from '@main/infra/file-history'
 import { useThemeStore } from '@renderer/store/useThemeStore'
@@ -48,7 +47,6 @@ import { useCopy } from '@renderer/composables/useCopy'
 import { useStickToBottomPause } from '@renderer/composables/useStickToBottomPause'
 import { tryPrettyJSON, toCodeFence } from '@renderer/utils/codeBlock'
 import { summarizeToolResult } from '@renderer/utils/toolResult'
-import { collectArtifacts, extractFileLinkPaths } from '@shared/artifacts'
 import { mainClient } from '@renderer/utils/main-client'
 import { chatMessageContextKey } from './chatMessageContext'
 import { extractMessageText } from '@shared/message-text'
@@ -68,6 +66,8 @@ const props = withDefaults(
     matchedToolResults?: Map<string, ToolResultMessage>
     /** 消息级「回退到此处」目标（仅 user 消息、该条之后存在可回退改动时传入） */
     revertTarget?: RevertTarget | null
+    /** 本轮产物路径（工作区 output/ 下）；仅轮尾 assistant 行有值，见 turnArtifacts.ts。 */
+    turnArtifacts?: string[]
   }>(),
   {
     isLastMessage: false,
@@ -78,7 +78,6 @@ const emit = defineEmits<{ regenerate: [] }>()
 const chatStore = useChatStore()
 const previewStore = usePreviewStore()
 const fileHistoryStore = useFileHistoryStore()
-const windowStore = useWindowStore()
 const themeStore = useThemeStore()
 const settingsStore = useSettingsStore()
 const { copy } = useCopy()
@@ -430,29 +429,13 @@ function onRevert(): void {
 }
 
 /**
- * 本消息的产物（工作区 output/ 下的交付文件）。
+ * 本轮产物（工作区 output/ 下的交付文件）：由 MessageList 按「轮」聚合后传下来，
+ * 且只给本轮最后一条 assistant 消息（见 components/chat/turnArtifacts.ts）。
  *
- * 两路来源互补：工具的文件变更记录（write_file / edit_file 一定有路径）+
- * 回复文本里的 `file://` 链接（技能脚本跑出来的 docx/xlsx/pptx 只能这样暴露）。
- * 只保留 output/ 下的，避免把源码改动也堆成产物卡片。是否真的存在由卡片侧 stat 决定。
+ * 不在组件内按单条消息各算各的：一轮里「写文件的消息」与「末尾总结」都会命中同一份
+ * 产物，各算一次就会在屏幕上出现两张同样的卡片（再叠上会话文件清单，就是三张）。
  */
-const artifactPaths = computed<string[]>(() => {
-  if (isUser.value || isToolResult.value) return []
-  const workdir = windowStore.state.workdir
-  if (!workdir) return []
-  const sid = chatStore.currentSessionId
-  const paths: string[] = []
-  const links: string[] = []
-  for (const b of blocks.value) {
-    if (b.kind === 'toolCall') {
-      const item = sid ? fileHistoryStore.getItem(sid, b.toolCall.id) : undefined
-      if (item?.path) paths.push(item.path)
-    } else if (b.kind === 'text') {
-      links.push(...extractFileLinkPaths(b.text))
-    }
-  }
-  return collectArtifacts({ workdir, paths, links })
-})
+const artifactPaths = computed<string[]>(() => props.turnArtifacts ?? [])
 
 /**
  * 本行工具调用中「仍可撤销」的文件变更：write_file / edit_file 每次落盘一条，

@@ -23,3 +23,6 @@ release
 # husky 安装时自动生成的钩子包装器（prepare 脚本重建，不入库）
 .husky/_
 .workbuddy
+
+# 会话/排查产出（报告、临时导出，不入库）
+/output/
