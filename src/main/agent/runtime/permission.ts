@@ -60,6 +60,8 @@ const log = createLogger('permission')
  * install_skill：从外部平台下载并落盘不可信代码，恒 ask（仅本次，无会话/总是放行）。
  * mcp_call：第三方 MCP 工具调用，ask（支持本会话放行，无持久白名单）。
  * app_settings：修改本应用设置，恒 ask(hardAsk)（配置类工具永不自动批准，防注入）。
+ * schedule_create/update/delete/run_now：改了「未来会自动执行的事」，按普通危险工具处理
+ *   （可被计划批准 / 定时自动放行覆盖，与 write_file 同级）；schedule_list 只读、免确认。
  *
  * 「AI 辅助审核」档（review）只在**本来要弹卡的 ask(soft)** 上生效：
  * 排在 run 自动放行之后、人工确认之前 —— 前者是用户已经明确授权（计划批准 / 定时 / 免确认），
@@ -77,7 +79,13 @@ const DANGEROUS_TOOLS = new Set([
   'bash',
   'install_skill',
   'mcp_call',
-  'app_settings'
+  'app_settings',
+  // 定时任务写操作：建出来的任务会在无人值守时自动跑 prompt（默认还会自动放行危险工具），
+  // 等于「把一次授权延展到未来」，必须让人看一眼。schedule_list 只读，不在此列。
+  'schedule_create',
+  'schedule_update',
+  'schedule_delete',
+  'schedule_run_now'
 ])
 
 /**
@@ -302,6 +310,30 @@ function isRunAutoAllowed(sessionId: string, isVoiceAutoApprove?: () => boolean)
 }
 
 /** 生成待确认单条操作的一行摘要：只取决策所需的关键参数，避免把文件内容等大字段带进载荷。 */
+/**
+ * 把 Agent 传来的调度参数渲染成一句人话，供确认卡展示
+ * （这里是「创建/修改前用户要看到什么」，不是落库用的校验，所以容错、不抛错）。
+ */
+function describeScheduleArg(arg: Record<string, unknown> | undefined): string {
+  if (!arg) return ''
+  const kind = typeof arg.kind === 'string' ? arg.kind : ''
+  switch (kind) {
+    case 'once':
+      return typeof arg.at === 'string' ? `仅一次 · ${arg.at}` : '仅一次'
+    case 'interval':
+      return typeof arg.everyMinutes === 'number' ? `每 ${arg.everyMinutes} 分钟` : '间隔执行'
+    case 'daily':
+      return typeof arg.time === 'string' ? `每天 ${arg.time}` : '每天'
+    case 'weekly': {
+      const names = ['', '周一', '周二', '周三', '周四', '周五', '周六', '周日']
+      const day = names[Number(arg.weekday)] ?? '每周'
+      return typeof arg.time === 'string' ? `每${day} ${arg.time}` : `每${day}`
+    }
+    default:
+      return ''
+  }
+}
+
 function summarizeToolArgs(toolName: string, args: unknown): string {
   const a = (args ?? {}) as Record<string, unknown>
   const str = (k: string): string => (typeof a[k] === 'string' ? (a[k] as string) : '')
@@ -328,6 +360,19 @@ function summarizeToolArgs(toolName: string, args: unknown): string {
           .join(', ')
       }
       return `${str('action') || 'schema'}${Array.isArray(a.keys) ? ` ${(a.keys as string[]).join(',')}` : ''}`
+    }
+    case 'schedule_create':
+    case 'schedule_update':
+    case 'schedule_delete':
+    case 'schedule_run_now': {
+      const id = str('id')
+      // 删除/立即运行只认 id，回显任务名比一串 uuid 有用
+      const title = str('title') || (id ? (db.getScheduledTask(id)?.title ?? '') : '')
+      if (toolName === 'schedule_delete' || toolName === 'schedule_run_now') {
+        return title || id
+      }
+      const rule = describeScheduleArg(a.schedule as Record<string, unknown> | undefined)
+      return [title || '新定时任务', rule].filter(Boolean).join(' · ')
     }
     default:
       return str('path') || ''

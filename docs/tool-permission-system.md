@@ -130,10 +130,29 @@ denyReadRoots   = 用户 denyReadRoots 配置
 ### 6.1 DANGEROUS_TOOLS 集合
 
 ```typescript
-const DANGEROUS_TOOLS = new Set(['write_file', 'edit_file', 'bash', 'install_skill', 'mcp_call'])
+const DANGEROUS_TOOLS = new Set([
+  'write_file',
+  'edit_file',
+  'bash',
+  'install_skill',
+  'mcp_call',
+  'app_settings',
+  // 定时任务写操作：产出的是「未来会自动执行的事」，用户必须先看一眼
+  'schedule_create',
+  'schedule_update',
+  'schedule_delete',
+  'schedule_run_now'
+])
 ```
 
-只有这 5 个工具名进入权限判定。其余工具（read_file、list_files、glob、grep、web_search 等）**完全不经过此层**，直接放行。
+只有这些工具名进入权限判定。其余工具（read_file、list_files、glob、grep、web_search、schedule_list 等）**完全不经过此层**，直接放行。
+
+定时任务工具的两类待遇：
+
+| 工具                                                | 档位                                      | 理由                                                                                                                                       |
+| --------------------------------------------------- | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `schedule_list`                                     | 直接放行                                  | 纯读，不改变任何状态                                                                                                                       |
+| `schedule_create` / `update` / `delete` / `run_now` | 普通 `ask`（可被计划批准 / 自动放行覆盖） | 改的是「未来会自动执行的事」，但影响范围仍是用户自己的任务列表，与 `write_file` 同级；`app_settings` 那种**恒需人工**的 hardAsk 留给改配置 |
 
 ### 6.2 bash 命令决策（decideBash）
 

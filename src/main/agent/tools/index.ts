@@ -21,6 +21,7 @@ import { createAskUserTool } from './ask-user'
 import { createTaskTool } from './task'
 import { mcpToolsTool, mcpCallTool } from './mcp'
 import { appSettingsTool, openAppSettingsTool } from './app-settings'
+import { createScheduleTools } from './schedule'
 import { db } from '../../database'
 import { withFileChangeRecording } from '../../infra/file-history'
 import {
@@ -187,6 +188,43 @@ const TOOL_REGISTRY: ToolRegistryEntry[] = [
   single(searchKnowledgeTool),
   single(searchMessagesTool, false),
   single(notifyTool),
+  // 定时任务：与设置页共用同一套数据与校验（services/schedule-input.ts）。
+  // 只有 schedule_list 免确认；其余四个写操作在 runtime/permission.ts 的 DANGEROUS_TOOLS 里。
+  {
+    name: 'schedule_list',
+    label: '查询定时任务',
+    description: '列出定时任务及其规则、下次执行时间、启用状态与上次运行结果。',
+    defaultEnabled: true,
+    build: ({ sessionId }) => [createScheduleTools(sessionId).list]
+  },
+  {
+    name: 'schedule_create',
+    label: '新建定时任务',
+    description: '创建定时任务：到点后由应用在后台自动执行一段指令（应用未运行时不补跑）。',
+    defaultEnabled: true,
+    build: ({ sessionId }) => [createScheduleTools(sessionId).create]
+  },
+  {
+    name: 'schedule_update',
+    label: '修改定时任务',
+    description: '修改定时任务的名称 / 指令 / 调度规则 / 工作区 / 启用状态（只改传入的字段）。',
+    defaultEnabled: true,
+    build: ({ sessionId }) => [createScheduleTools(sessionId).update]
+  },
+  {
+    name: 'schedule_delete',
+    label: '删除定时任务',
+    description: '删除一个定时任务（暂停请改用 schedule_update 的 enabled=false）。',
+    defaultEnabled: true,
+    build: ({ sessionId }) => [createScheduleTools(sessionId).remove]
+  },
+  {
+    name: 'schedule_run_now',
+    label: '立即运行定时任务',
+    description: '立刻执行一次定时任务（不影响既定排期，异步执行、结束后桌面通知）。',
+    defaultEnabled: true,
+    build: ({ sessionId }) => [createScheduleTools(sessionId).runNow]
+  },
   // 应用自配置（T1 直写 / T3 只引导用户填）：写操作永不自动批准，见 runtime/permission.ts
   single(appSettingsTool),
   single(openAppSettingsTool)
