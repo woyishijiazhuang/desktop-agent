@@ -57,6 +57,21 @@ const isEmpty = computed(
   () => !!stats.value && stats.value.calls === 0 && stats.value.messages === 0
 )
 
+/**
+ * 前缀缓存命中率（%）。
+ *
+ * 分母是「进入模型的前缀 tokens 总量」= 未命中输入 + 命中 + 写入（Anthropic 口径里
+ * usage.input 不含缓存部分，三者互斥）。两个缓存量都为 0 时返回 null 而不是 0%：
+ * 多数提供方根本不上报缓存，显示 0% 会被误读成「缓存全失效」。
+ */
+const cacheHitRate = computed<number | null>(() => {
+  const s = stats.value
+  if (!s || (s.cacheRead === 0 && s.cacheWrite === 0)) return null
+  const total = s.promptTokens + s.cacheRead + s.cacheWrite
+  if (total <= 0) return null
+  return Math.round((s.cacheRead / total) * 100)
+})
+
 // ==================== ECharts 每日趋势 ====================
 
 const chartEl = ref<HTMLElement | null>(null)
@@ -235,6 +250,20 @@ function modelSource(m: UsageModelStat): string {
             <span class="usage-card__label">输出 Token</span>
             <span class="usage-card__value">{{ formatTokens(stats.completionTokens) }}</span>
           </div>
+          <div
+            class="usage-card"
+            :title="
+              cacheHitRate === null
+                ? '当前模型/提供方未上报前缀缓存命中量，所以显示「—」'
+                : `前缀缓存命中的输入 tokens（命中率 ${cacheHitRate}%）：命中越多，重复输入越省钱；命中率骤降说明前缀缓存失效`
+            "
+          >
+            <span class="usage-card__label">缓存命中</span>
+            <span class="usage-card__value">
+              {{ cacheHitRate === null ? '—' : formatTokens(stats.cacheRead) }}
+              <span v-if="cacheHitRate !== null" class="usage-card__sub">{{ cacheHitRate }}%</span>
+            </span>
+          </div>
           <div class="usage-card">
             <span class="usage-card__label">成本</span>
             <span class="usage-card__value">{{ formatCost(stats.cost) }}</span>
@@ -327,6 +356,14 @@ function modelSource(m: UsageModelStat): string {
   color: var(--text-1);
   font-variant-numeric: tabular-nums;
   word-break: break-all;
+}
+
+/* 值后面的小字（缓存命中率等）：不抢主数值的视觉权重 */
+.usage-card__sub {
+  margin-left: 4px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-3);
 }
 
 /* ===== 区块 ===== */

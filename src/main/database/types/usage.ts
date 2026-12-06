@@ -13,6 +13,10 @@ export interface RecordUsageParams {
   model: string | null
   promptTokens: number
   completionTokens: number
+  /** 提供方上报的前缀缓存命中 tokens（pi-ai Usage.cacheRead；未上报时为 0）。 */
+  cacheRead?: number
+  /** 提供方上报的前缀缓存写入 tokens（pi-ai Usage.cacheWrite；未上报时为 0）。 */
+  cacheWrite?: number
   /** 本次调用成本（USD） */
   cost: number
   /** 调用完成时间（unix ms） */
@@ -57,6 +61,10 @@ export interface UsageStats {
   promptTokens: number
   completionTokens: number
   totalTokens: number
+  /** 范围内前缀缓存命中 tokens 总量（区分「TTL 到期 miss」与「前缀被改 miss」的观测指标）。 */
+  cacheRead: number
+  /** 范围内前缀缓存写入 tokens 总量。 */
+  cacheWrite: number
   /** 累计成本（USD） */
   cost: number
   /** 按天（覆盖整个区间，含 0 值日） */

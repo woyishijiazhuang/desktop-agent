@@ -158,11 +158,15 @@ export function initSchema(db: DatabaseSync): void {
     CREATE TABLE IF NOT EXISTS usage_logs (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       session_id TEXT NOT NULL,
-      kind TEXT NOT NULL CHECK(kind IN ('chat','title','compress','welcome')),
+      kind TEXT NOT NULL CHECK(kind IN ('chat','title','compress','welcome','review')),
       provider TEXT,
       model TEXT,
       prompt_tokens INTEGER NOT NULL DEFAULT 0,
       completion_tokens INTEGER NOT NULL DEFAULT 0,
+      -- 提供方上报的前缀缓存命中/写入 tokens（pi-ai Usage.cacheRead/cacheWrite 归一化）：
+      -- 命中量骤降是「前缀失效」的直接信号，用于区分 TTL 到期（正常）与提示词/工具集被改（异常）。
+      cache_read INTEGER NOT NULL DEFAULT 0,
+      cache_write INTEGER NOT NULL DEFAULT 0,
       cost REAL NOT NULL DEFAULT 0,
       timestamp INTEGER NOT NULL,
       FOREIGN KEY (session_id) REFERENCES sessions(id)
@@ -371,5 +375,52 @@ export function initSchema(db: DatabaseSync): void {
   ).map((c) => c.name)
   if (!mcpCols.includes('builtin')) {
     db.exec('ALTER TABLE mcp_servers ADD COLUMN builtin INTEGER NOT NULL DEFAULT 0')
+  }
+
+  // 老库 usage_logs 重建：补 cache_read/cache_write 缓存观测列，同时修正 kind CHECK
+  //（旧 CHECK 漏了 'review'，AI 审核用量一直被拒插入；SQLite 不支持 ALTER CHECK，只能整表重建）。
+  // 仅缺列时才触发（新库建表已含两列 + 新 CHECK，幂等跳过）；数据全量拷贝，索引随表重建。
+  //
+  // 两条防御性要求（少了就是「应用起不来」或「用量静默丢失」）：
+  // 1) 整段进事务：SQLite 的 DDL 可事务，中途失败（磁盘满 / 进程被杀）整体回滚，
+  //    不会留下「旧表已 DROP、新表没改名」的半成品。
+  // 2) 先 DROP IF EXISTS 重建表：上一次若崩在 CREATE 与 RENAME 之间，残留的
+  //    usage_logs_rebuild 会让 CREATE 直接抛 "already exists"，而 initSchema 在
+  //    database/index.ts 顶层调用、没有 try/catch —— 主进程启动即失败，窗口都出不来。
+  const usageCols = tableCols('usage_logs')
+  if (!usageCols.includes('cache_read')) {
+    db.exec('BEGIN IMMEDIATE')
+    try {
+      db.exec(`
+        DROP TABLE IF EXISTS usage_logs_rebuild;
+        CREATE TABLE usage_logs_rebuild (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          session_id TEXT NOT NULL,
+          kind TEXT NOT NULL CHECK(kind IN ('chat','title','compress','welcome','review')),
+          provider TEXT,
+          model TEXT,
+          prompt_tokens INTEGER NOT NULL DEFAULT 0,
+          completion_tokens INTEGER NOT NULL DEFAULT 0,
+          cache_read INTEGER NOT NULL DEFAULT 0,
+          cache_write INTEGER NOT NULL DEFAULT 0,
+          cost REAL NOT NULL DEFAULT 0,
+          timestamp INTEGER NOT NULL,
+          FOREIGN KEY (session_id) REFERENCES sessions(id)
+        ) STRICT;
+        INSERT INTO usage_logs_rebuild
+          (id, session_id, kind, provider, model, prompt_tokens, completion_tokens, cost, timestamp)
+        SELECT id, session_id, kind, provider, model, prompt_tokens, completion_tokens, cost, timestamp
+        FROM usage_logs;
+        DROP TABLE usage_logs;
+        ALTER TABLE usage_logs_rebuild RENAME TO usage_logs;
+      `)
+      // DROP TABLE 会连带删掉原索引，重建后补齐（与建表段的 CREATE INDEX 语句一致）。
+      db.exec('CREATE INDEX IF NOT EXISTS idx_usage_logs_timestamp ON usage_logs(timestamp)')
+      db.exec('CREATE INDEX IF NOT EXISTS idx_usage_logs_session ON usage_logs(session_id)')
+      db.exec('COMMIT')
+    } catch (err) {
+      db.exec('ROLLBACK')
+      throw err
+    }
   }
 }

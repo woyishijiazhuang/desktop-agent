@@ -15,8 +15,8 @@ export function createUsageApi(db: DatabaseSync): UsageApi {
     recordUsage(params: RecordUsageParams): void {
       db.prepare(
         `INSERT INTO usage_logs
-          (session_id, kind, provider, model, prompt_tokens, completion_tokens, cost, timestamp)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+          (session_id, kind, provider, model, prompt_tokens, completion_tokens, cache_read, cache_write, cost, timestamp)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       ).run(
         params.sessionId,
         params.kind,
@@ -24,6 +24,8 @@ export function createUsageApi(db: DatabaseSync): UsageApi {
         params.model ?? null,
         params.promptTokens,
         params.completionTokens,
+        params.cacheRead ?? 0,
+        params.cacheWrite ?? 0,
         params.cost,
         params.timestamp
       )
@@ -50,6 +52,8 @@ export function createUsageApi(db: DatabaseSync): UsageApi {
                   COUNT(*) AS calls,
                   ${sumExpr('prompt_tokens')} AS prompt_tokens,
                   ${sumExpr('completion_tokens')} AS completion_tokens,
+                  ${sumExpr('cache_read')} AS cache_read,
+                  ${sumExpr('cache_write')} AS cache_write,
                   ${sumExpr('cost')} AS cost
            ${from} ${where}`
         )
@@ -58,6 +62,8 @@ export function createUsageApi(db: DatabaseSync): UsageApi {
         calls: number
         prompt_tokens: number
         completion_tokens: number
+        cache_read: number
+        cache_write: number
         cost: number
       }
 
@@ -146,6 +152,8 @@ export function createUsageApi(db: DatabaseSync): UsageApi {
         promptTokens: totalRow.prompt_tokens,
         completionTokens: totalRow.completion_tokens,
         totalTokens: totalRow.prompt_tokens + totalRow.completion_tokens,
+        cacheRead: totalRow.cache_read,
+        cacheWrite: totalRow.cache_write,
         cost: totalRow.cost,
         byDay,
         byModel: modelRows.map((r) => ({

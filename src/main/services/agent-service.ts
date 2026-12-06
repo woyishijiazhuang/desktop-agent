@@ -592,6 +592,8 @@ export class AgentService extends IpcService {
       model: res.model,
       promptTokens: res.usage.input,
       completionTokens: res.usage.output,
+      cacheRead: res.usage.cacheRead,
+      cacheWrite: res.usage.cacheWrite,
       cost: resolveAssistantCost(res.provider, res.usage, res.timestamp),
       timestamp: res.timestamp
     })
@@ -831,10 +833,10 @@ export class AgentService extends IpcService {
     })
 
     // 构造待压缩的输入：此前摘要（超限时截断）+ 新增消息（按预算裁剪，附件只留路径）
-    let note = ''
+    let baseNote = ''
     if (summaryOversize) {
       // 摘要超容量上限：指示模型输出更紧凑的版本，打破「用户原话全量保留」的无限增长
-      note +=
+      baseNote +=
         '此前摘要已超出容量上限，请把新摘要压缩得更紧凑：关键事实/已做决定/待办事项逐条保留，' +
         '用户原话仅保留最近几条，更早的用户消息只保留一句话大意。'
     }
@@ -845,8 +847,13 @@ export class AgentService extends IpcService {
       ? Math.max(1024, Math.floor(inputBudget * 0.7))
       : Infinity
 
-    /** 按 dropBody 档位组装一次压缩输入（降级重试复用同一逻辑，只是输入更紧凑）。 */
+    /**
+     * 按 dropBody 档位组装一次压缩输入（降级重试复用同一逻辑，只是输入更紧凑）。
+     * note 必须在这里面累加（而不是外层 let）：重试会二次构建，外层累加会把
+     * 「摘要已截断」这类提示重复塞进提示词。
+     */
     const buildConversation = (dropBody: boolean): string => {
+      let note = baseNote
       const newText = buildCompressLinesShared(newToCompress, lineBudget, {
         dropAttachmentBody: dropBody,
         absPath: attachmentAbsPath
@@ -890,6 +897,8 @@ export class AgentService extends IpcService {
       model: result.model,
       promptTokens: result.usage.input,
       completionTokens: result.usage.output,
+      cacheRead: result.usage.cacheRead,
+      cacheWrite: result.usage.cacheWrite,
       cost: resolveAssistantCost(result.provider, result.usage, result.timestamp),
       timestamp: result.timestamp
     })
@@ -1088,6 +1097,8 @@ export class AgentService extends IpcService {
         model: res.model,
         promptTokens: res.usage.input,
         completionTokens: res.usage.output,
+        cacheRead: res.usage.cacheRead,
+        cacheWrite: res.usage.cacheWrite,
         cost: resolveAssistantCost(res.provider, res.usage, res.timestamp),
         timestamp: res.timestamp
       })

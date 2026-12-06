@@ -214,6 +214,8 @@ export async function runSubagent(
           model: a.model,
           promptTokens: a.usage.input,
           completionTokens: a.usage.output,
+          cacheRead: a.usage.cacheRead,
+          cacheWrite: a.usage.cacheWrite,
           cost: resolveAssistantCost(a.provider, a.usage, Date.now()),
           timestamp: Date.now()
         })

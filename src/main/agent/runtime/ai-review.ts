@@ -205,6 +205,8 @@ function recordUsage(sessionId: string, res: Awaited<ReturnType<typeof completeT
       model: res.model,
       promptTokens: res.usage.input,
       completionTokens: res.usage.output,
+      cacheRead: res.usage.cacheRead,
+      cacheWrite: res.usage.cacheWrite,
       cost: resolveAssistantCost(res.provider, res.usage, res.timestamp),
       timestamp: res.timestamp
     })

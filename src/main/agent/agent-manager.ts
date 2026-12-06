@@ -67,6 +67,12 @@ const TITLE_SYSTEM_PROMPT =
 const LRU_PAUSED_MESSAGE =
   '该会话因同时打开的会话较多被系统暂停，已生成的内容已保存，可点击重试继续。'
 
+/**
+ * 缓存归零告警的最小输入 tokens：Anthropic/OpenAI 等前缀缓存普遍要求 ≥1024 tokens
+ * 才建立缓存，低于此值的 miss 是常态而非异常，不告警。
+ */
+const MIN_CACHEABLE_INPUT_TOKENS = 1024
+
 /** 文本化单条消息（内容可能是 string 或 content block 数组）。 */
 function textOfMessage(m: AgentMessage): string {
   const c = (m as { content?: unknown }).content
@@ -147,6 +153,11 @@ export class AgentManager {
   private loopDetectors = new Map<string, LoopDetector>()
   /** 循环检测触发的错误消息（agent_end 消费后移除）。 */
   private loopDetectorErrors = new Map<string, string>()
+  /**
+   * 已观测到前缀缓存命中的会话（value = provider/model，agent_end 后保留、驱逐时清）：
+   * 用于「曾命中 → 突然归零」告警——区分提供方 TTL 到期（正常）与前缀被改（需排查）。
+   */
+  private cacheHitKey = new Map<string, string>()
   /** 串行化 Agent 创建/淘汰慢路径的锁（promise-chain），避免并发 cache-miss 竞争。 */
   private createLock: Promise<void> = Promise.resolve()
 
@@ -334,6 +345,8 @@ export class AgentManager {
         model: title.model,
         promptTokens: title.usage.input,
         completionTokens: title.usage.output,
+        cacheRead: title.usage.cacheRead,
+        cacheWrite: title.usage.cacheWrite,
         cost: resolveAssistantCost(title.provider, title.usage, title.timestamp),
         timestamp: title.timestamp
       })
@@ -398,6 +411,8 @@ export class AgentManager {
     // 循环检测器随 Agent 生命周期清理
     this.loopDetectors.delete(sessionId)
     this.loopDetectorErrors.delete(sessionId)
+    // 缓存命中观测随 Agent 生命周期清理（重建后首次 miss 不告警，待重新命中再武装）
+    this.cacheHitKey.delete(sessionId)
     // 子代理宿主随 Agent 一并注销，防悬挂引用
     unregisterSubagentHost(sessionId)
     // 清理会话工作目录缓存（会话被驱逐后事件路由/工具解析不再命中内存缓存）
@@ -752,9 +767,32 @@ export class AgentManager {
                 model: a.model,
                 promptTokens: a.usage.input,
                 completionTokens: a.usage.output,
+                cacheRead: a.usage.cacheRead,
+                cacheWrite: a.usage.cacheWrite,
                 cost: resolveAssistantCost(a.provider, a.usage, Date.now()),
                 timestamp: row.timestamp
               })
+              // 缓存命中观测：同一 provider+model 上「曾命中 → 归零」是前缀失效的直接信号。
+              // 空闲超提供方 TTL / 压缩摘要更新 / 换模型属正常 miss；刚改过系统提示词、
+              // 工具开关才需排查。input 低于 1024 不告警（提供方普遍不缓存这么短的前缀）。
+              // 告警后立即解除武装：前缀真被改了，后续每轮都会 miss，不复位就是每轮刷一条 warn；
+              // 等下一次真正命中再武装，才符合「曾命中 → 突然归零」这一语义。
+              const cacheKey = `${a.provider}/${a.model}`
+              if (a.usage.cacheRead > 0) {
+                this.cacheHitKey.set(sessionId, cacheKey)
+              } else if (
+                a.usage.input >= MIN_CACHEABLE_INPUT_TOKENS &&
+                this.cacheHitKey.get(sessionId) === cacheKey
+              ) {
+                this.cacheHitKey.delete(sessionId)
+                log.warn('前缀缓存未命中（此前同模型已命中）', {
+                  sessionId,
+                  provider: a.provider,
+                  model: a.model,
+                  inputTokens: a.usage.input,
+                  hint: '空闲超 TTL / 压缩摘要更新属正常；若刚改过系统提示词、工具开关或 MCP 即为前缀失效'
+                })
+              }
             }
             log.debug('消息落库', {
               sessionId,
@@ -769,6 +807,10 @@ export class AgentManager {
                 msg.role === 'assistant' ? (msg as AssistantMessage).usage.input : undefined,
               completionTokens:
                 msg.role === 'assistant' ? (msg as AssistantMessage).usage.output : undefined,
+              cacheRead:
+                msg.role === 'assistant' ? (msg as AssistantMessage).usage.cacheRead : undefined,
+              cacheWrite:
+                msg.role === 'assistant' ? (msg as AssistantMessage).usage.cacheWrite : undefined,
               cost:
                 msg.role === 'assistant' ? (msg as AssistantMessage).usage.cost.total : undefined
             })
