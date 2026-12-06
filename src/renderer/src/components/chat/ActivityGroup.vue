@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { NIcon } from 'naive-ui'
 import {
   BulbOutline,
@@ -20,6 +20,7 @@ import { useStickToBottomPause } from '@renderer/composables/useStickToBottomPau
 import ToolCallCard from './ToolCallCard.vue'
 import MessageActions from './MessageActions.vue'
 import { initialFold, isLiveError, nextFold, type FoldState } from './toolCardFold'
+import { thinkingKey } from './thinkingKey'
 import type { ProcessItem } from './processTypes'
 
 /**
@@ -216,23 +217,58 @@ function toggle(): void {
 
 /**
  * 思考行的展开集合（同一条消息里可能有多段思考）。
- * 用「下标 + 内容指纹」作键：aggregate 会随流式增量重建 items，只按下标存会在
- * 前面插入新思考块时把展开态错位到另一段文字上；内容变了就退回收起，是安全方向。
+ * 键由 thinkingKey.ts 统一生成：只认「下标 + 首字」，不认长度 —— 长度（或比当前文本
+ * 还长的前缀）进键会让流式思考每来一个 token 就把刚点开的行关掉，用户看到的就是
+ * 「点开闪一下又关闭」。
+ *
+ * 展开态是「钉住」语义：用户点开后，流式增长 / 思考结束 / 工具开始都不会自动收起它，
+ * 只有再点一次才关。这与工具卡片的规则一致（用户点过以用户为准）。
  */
 const openThinking = ref<Set<string>>(new Set())
-function thinkingKey(index: number): string {
-  const item = props.items[index]
-  const text = item?.kind === 'thinking' ? item.text : ''
-  return `${index}:${text.length}:${text.slice(0, 16)}`
-}
 function toggleThinking(index: number): void {
   pauseStick?.()
-  const key = thinkingKey(index)
+  const key = thinkingKey(props.items, index)
   const next = new Set(openThinking.value)
   if (next.has(key)) next.delete(key)
   else next.add(key)
   openThinking.value = next
 }
+
+/** 展开中的思考正文 DOM（按下标存）：只有「思考中」那段需要自动滚底。 */
+const thinkBodyEls = new Map<number, HTMLElement>()
+function setThinkBodyEl(index: number, el: unknown): void {
+  if (el instanceof HTMLElement) thinkBodyEls.set(index, el)
+  else thinkBodyEls.delete(index)
+}
+
+/** 流式期间只有最后一项是「思考中」（与模板里的 live 判定同一条件）。 */
+const liveThinkingIndex = computed(() => {
+  if (!props.live || props.items.length === 0) return -1
+  const i = props.items.length - 1
+  return props.items[i]?.kind === 'thinking' ? i : -1
+})
+
+/**
+ * 打开着的「思考中」正文跟随流式增长滚到底。
+ * 用户点开是为了看最新推理，停在开头等于白点；正文有 max-height: 240px，
+ * 不跟随的话每来一句话都要手动往下拖。
+ */
+watch(
+  () => {
+    const i = liveThinkingIndex.value
+    if (i < 0) return 0
+    const item = props.items[i]
+    return item?.kind === 'thinking' ? item.text.length : 0
+  },
+  () => {
+    const i = liveThinkingIndex.value
+    if (i < 0) return
+    void nextTick(() => {
+      const el = thinkBodyEls.get(i)
+      if (el) el.scrollTop = el.scrollHeight
+    })
+  }
+)
 </script>
 
 <template>
@@ -288,7 +324,7 @@ function toggleThinking(index: number): void {
           <button
             type="button"
             class="activity__row activity__row--think"
-            :aria-expanded="openThinking.has(thinkingKey(i))"
+            :aria-expanded="openThinking.has(thinkingKey(items, i))"
             @click="toggleThinking(i)"
           >
             <NIcon
@@ -304,11 +340,15 @@ function toggleThinking(index: number): void {
             </span>
             <span class="activity__think-meta">{{ item.text.length }} 字</span>
             <NIcon class="activity__chevron" :size="12">
-              <ChevronUpOutline v-if="openThinking.has(thinkingKey(i))" />
+              <ChevronUpOutline v-if="openThinking.has(thinkingKey(items, i))" />
               <ChevronDownOutline v-else />
             </NIcon>
           </button>
-          <div v-if="openThinking.has(thinkingKey(i))" class="activity__think-body">
+          <div
+            v-if="openThinking.has(thinkingKey(items, i))"
+            :ref="(el) => setThinkBodyEl(i, el)"
+            class="activity__think-body"
+          >
             {{ item.text }}
           </div>
         </div>
