@@ -299,11 +299,30 @@ src/
 
 #### [context/attachment.ts](file:///Users/hupengfei/Documents/my-app/src/main/agent/context/attachment.ts)
 
-**角色**：本地附件存储。目录 `{userData}/attachments/{sessionId}/{uuid}.{ext}`；DB 中 image block 的 data 为 `file:{sessionId}/{uuid}.{ext}` 引用；`cleanupOrphanAttachments` 清理回收站软删会话到期/清空后残留的附件目录。
+**角色**：本地附件存储。目录 `{userData}/attachments/{sessionId}/`，两类文件：
+
+- 图片：`{uuid}.{ext}`，DB 中 image block 的 data 为 `file:{sessionId}/{uuid}.{ext}#{w}x{h}` 引用。
+  尺寸编码进引用串（而非 block 字段，pi-ai 的 ImageContent 只有三个字段），
+  让「没有图片本体时也能按 ⌈w/28⌉×⌈h/28⌉ 算准 token」成立——这是压缩判定不再对图片盲视的前提。
+- 文档 / 超大文本：`{uuid}-{原文件名}`（保留原扩展名，read_file 才能按 pdf/docx 重新解析并分段）。
+  `cleanupOrphanAttachments` 清理回收站软删会话到期/清空后残留的附件目录；
+  `collectFileRefs` 删除单条消息时回收 image 引用与 text 块 file_path 指向的附件（仅附件根目录内）。
 
 #### [context/convert.ts](file:///Users/hupengfei/Documents/my-app/src/main/agent/context/convert.ts)
 
-**角色**：AgentMessage ↔ DB 行互转 + 图片附件落盘/还原。`persistMessageImages`（base64→file 引用）、`rowsToAgentMessages`（file 引用→base64 还原）。custom 消息整条序列化；assistant 的 api/provider/usage 快照存 metadata；token 用量统一走 usage_logs。
+**角色**：AgentMessage ↔ DB 行互转 + 图片附件落盘/还原。`persistMessageImages`（base64→带尺寸的 file 引用）、
+`rowsToAgentMessages`（**仅最近 6 张**图片还原为 base64，更早的转成「已省略 + 绝对路径」文本占位，
+模型可用 read_file 重看）。custom 消息整条序列化；assistant 的 api/provider/usage 快照存 metadata；token 用量统一走 usage_logs。
+
+**上下文预算**（三处口径必须一致，否则压缩会误判）：
+
+- `estimateContentTokens`（`@shared/token`）：text 按字符权重、image 按 `#w×h` 折算、无尺寸按 base64 分档。
+- 自动压缩判定（`autoCompressIfNeeded`）：活跃消息 + 摘要 + **本次待发内容**（pendingTokens）一起比阈值；
+  不计 pending 的话「一次拖 20 张图」不会触发压缩，本次请求直接超窗。
+- 压缩输入构造（`@shared/compress-text`）：附件正文 / 图片本体不进摘要，只留「名称 + 路径 + 少量节选」；
+  超预算的旧消息退化为省略标记（不丢弃——指针会推进过它）；模型调用失败时用「只留指针」的降级档重试一次。
+- 文件附件分流（`buildFileAttachmentBlocks`）：≤8KB 且 ≤200 行且本条内联合计 ≤16KB 的小文本内联，
+  其余与所有文档落原文、消息只带路径。小文件内联更划算（省一轮工具调用），大文件必须转引用。
 
 #### [model/models.ts](file:///Users/hupengfei/Documents/my-app/src/main/agent/model/models.ts)
 

@@ -5,10 +5,15 @@ import { mainClient } from '@renderer/utils/main-client'
 
 /** 附件大小上限（与主进程一致）。 */
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024
+/**
+ * 纯文本「直接读成字符串」的上限。超过则改走「原始字节落盘 + 路径引用」：
+ * 读进来动辄几十万字符，内联进消息等于几万 tokens 永久驻留。
+ */
 const MAX_TEXT_BYTES = 256 * 1024
+/** 落盘型附件（文档 / 超大文本）的上限。 */
 const MAX_DOC_BYTES = 20 * 1024 * 1024
 
-/** 聊天中支持解析的文档扩展名（与主进程 doc-parser 保持一致）。 */
+/** 一律落盘、由模型按需 read_file 解析的文档扩展名（与主进程 doc-parser 保持一致）。 */
 const DOC_EXTS = ['docx', 'pdf', 'xlsx', 'pptx', 'csv']
 
 function isDocumentName(name: string): boolean {
@@ -20,6 +25,16 @@ let uidCounter = 0
 function uid(): string {
   uidCounter += 1
   return `att-${Date.now().toString(36)}-${uidCounter}`
+}
+
+/** 读 File 为 base64（无 data: 前缀）。二进制走 DataURL 读法，避免手写 btoa 爆栈。 */
+function readAsBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(String(reader.result).split(',')[1] ?? '')
+    reader.onerror = () => reject(reader.error ?? new Error('读取失败'))
+    reader.readAsDataURL(file)
+  })
 }
 
 /**
@@ -77,13 +92,14 @@ export function useAttachments(options: {
       reader.readAsDataURL(file)
       return
     }
-    // 文档（docx/pdf/xlsx/pptx/csv）：主进程 mdize 解析为 Markdown 后作为文本附件
+    // 文档（docx/pdf/xlsx/pptx/csv）与超大纯文本：原文落盘，AI 按需 read_file
     if (isDocumentName(file.name)) {
-      void addDocument(file)
+      void addAttachmentFile(file)
       return
     }
     if (file.size > MAX_TEXT_BYTES) {
-      options.message.error(`文本文件过大（超过 256KB 上限）：${file.name}`)
+      // 超大文本不再直接拒绝：落盘后模型可用 offset/limit 分段读，比「读不进上下文就丢弃」有用
+      void addAttachmentFile(file)
       return
     }
     const reader = new FileReader()
@@ -105,29 +121,36 @@ export function useAttachments(options: {
     reader.readAsText(file)
   }
 
-  /** 文档附件：读字节 → 主进程解析为文本 → 作为文件附件加入（超长已由主进程截断）。 */
-  async function addDocument(file: File): Promise<void> {
+  /**
+   * 「引用型」附件（文档与超大文本）：不解析、不读成字符串，只把原始字节读成 base64
+   * 交给 main 侧落盘，消息里只带路径。
+   *
+   * 改成「原文 + 路径引用」而不是「解析成 Markdown 内联」的原因：
+   * 一份 PDF 解析后可达 30 万字符（doc-parser 上限），内联就是几万 tokens 永久驻留，
+   * 压缩时还会被抄进摘要。落盘后模型需要时 read_file 按需读取（自带 pdf/docx 解析、
+   * 50KB/2000 行截断与 offset 分段）。
+   *
+   * 代价：拖进来时不再当场校验能否解析（格式损坏要到模型读取时才暴露），
+   * 换来的是不解析 20MB 文档的等待时间与上下文占用。
+   */
+  async function addAttachmentFile(file: File): Promise<void> {
     if (file.size > MAX_DOC_BYTES) {
-      options.message.error(`文档过大（超过 20MB 上限）：${file.name}`)
+      options.message.error(`文件过大（超过 20MB 上限）：${file.name}`)
       return
     }
     try {
-      const buffer = new Uint8Array(await file.arrayBuffer())
-      const text = await mainClient.agent.parseDocumentFile(buffer, file.name)
-      if (!text.trim()) {
-        options.message.error(`未能从「${file.name}」中提取到文本内容`)
-        return
-      }
+      const bytesBase64 = await readAsBase64(file)
       attachments.value.push({
         id: uid(),
         kind: 'file',
         name: file.name,
         size: file.size,
-        text
+        text: '',
+        bytesBase64
       })
     } catch (err) {
       options.message.error(
-        `解析文档失败（${file.name}）：${err instanceof Error ? err.message : err}`
+        `读取文件失败（${file.name}）：${err instanceof Error ? err.message : err}`
       )
     }
   }

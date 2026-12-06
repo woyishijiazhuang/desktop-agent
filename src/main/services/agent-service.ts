@@ -9,12 +9,15 @@ import {
   fromMessageRow,
   persistMessageImages
 } from '../agent/context/convert'
-import { extractMessageText } from '@shared/message-text'
 import {
   readAttachmentDataUrl,
   deleteAttachmentFile,
-  collectFileRefs
+  collectFileRefs,
+  saveAttachmentFile,
+  attachmentAbsPath
 } from '../agent/context/attachment'
+import { estimateTokens, estimateContentTokens, truncateMiddle } from '@shared/token'
+import { buildCompressLines as buildCompressLinesShared } from '@shared/compress-text'
 import { listTools } from '../agent/tools'
 import { getSandboxPlatformStatus, provisionWindowsSandbox } from '../agent/runtime/sandbox'
 import { testWebSearchConnection } from '../agent/tools/web-search'
@@ -45,7 +48,7 @@ import {
 } from '../agent/runtime/permission'
 import { resolvePlanApproval } from '../agent/runtime/plan-mode'
 import { resolveAskUser } from '../agent/runtime/ask-user'
-import { extractDocumentText } from '../utils/doc-parser'
+import { extractDocumentText, isDocumentFile } from '../utils/doc-parser'
 import { completeText, type CompleteTextResult } from '../agent/model/models'
 import { resolveAssistantCost } from '../agent/model'
 import { AgentManager, STEER_MESSAGE_FLAG } from '../agent/agent-manager'
@@ -73,7 +76,6 @@ import { isSessionPermissionMode, type SessionPermissionMode } from '@shared/per
 import { refreshShellEnv } from '../utils/shell-env'
 import { notifyAgentFinished } from '../infra/notifier'
 import { isDeepEqual } from '../utils/deep-equal'
-import { estimateTokens, truncateMiddle } from '../utils/token'
 
 const log = createLogger('agent')
 
@@ -89,10 +91,49 @@ const SUMMARY_MAX_FRACTION = 0.15
 /** 压缩调用为模型输出预留的 token 预算（截断输入时使用）。 */
 const COMPRESS_OUTPUT_BUDGET = 2048
 
+// ==================== 文件附件的内联 / 落盘阈值 ====================
+
 /**
- * 压缩结果：compressed=false 表示无新增可压缩内容（非错误，UI 按普通提示展示，
- * 而非 error）。reason 为该场景的说明文案。
+ * 小文本附件内联上限（字节）。低于此值的文件直接内联进消息：
+ * 一次内联约 2k tokens，改成「路径 + 工具读取」要多一轮工具调用，
+ * 工具结果本身也进上下文，往返反而更贵。所以保留内联档，而不是无脑全转路径。
  */
+const INLINE_MAX_BYTES = 8 * 1024
+/** 小文本附件内联上限（行数）：超长日志/代码即使字节不多，也给路径按需分段读。 */
+const INLINE_MAX_LINES = 200
+/** 单条消息内联合计上限（字节）：一次拖十几个小文件时兜底，避免合起来仍然很大。 */
+const INLINE_TOTAL_MAX_BYTES = 16 * 1024
+
+/** 人类可读的体积文案（附件引用与日志用）。 */
+function formatBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B'
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`
+}
+
+/** 数行数（不 split，避免为超长文本额外分配整份数组）。 */
+function countTextLines(text: string): number {
+  if (!text) return 0
+  let lines = 1
+  for (let i = 0; i < text.length; i++) {
+    if (text.charCodeAt(i) === 10) lines += 1
+  }
+  return lines
+}
+
+/**
+ * 落盘附件的消息块正文：只给「名称 + 大小 + 绝对路径 + 读取提示」。
+ * 路径必须完整原样给出——它是模型之后重读内容的唯一入口（压缩摘要也会抄走这条路径）。
+ */
+function buildAttachmentRefText(name: string, bytes: number, path: string): string {
+  return [
+    `[附件] ${name}（${formatBytes(bytes)}）`,
+    `完整内容已保存为本地文件，需要时用 read_file 读取：${path}`,
+    '按需读取需要的部分即可，不要一次性把全文读入上下文；大文件可用 offset/limit 分段读取。'
+  ].join('\n')
+}
+
 export interface CompressResult {
   compressed: boolean
   reason?: string
@@ -100,14 +141,20 @@ export interface CompressResult {
 
 /**
  * 压缩摘要系统提示（结构化模板）。
- * 核心要求：逐条保留全部用户消息原文（用户意图是压缩时最容易丢失的信息），
- * 其余内容（助手回复 / 工具细节）按分节浓缩，便于增量合并时无损继承旧摘要。
+ * 核心要求：保留用户的**提问与指令**原话（用户意图是压缩时最容易丢失的信息），
+ * 但附件正文、代码与日志不抄录——只保留「文件名 + 路径 + 用途」，
+ * 让摘要始终是「可重读的索引」而不是「被截断的副本」。
  */
 const COMPRESS_SYSTEM_PROMPT =
   '你是一个对话摘要助手。下面是该会话「此前已生成的摘要」与「新增对话内容」，请把它们合并为一份新摘要，供未来对话作为背景上下文。直接输出摘要文本。\n' +
   '新摘要按以下结构组织：\n' +
   '## 用户原话\n' +
-  '- 逐条保留全部用户消息的原文（含此前摘要中已有的），按时间顺序一条一行，一字不改，编号列出。\n' +
+  '- 逐条保留用户的提问、指令与要求（含此前摘要中已有的），按时间顺序一条一行，编号列出，尽量贴近原话。\n' +
+  '- 用户消息里附带的文件正文、代码、日志、报错栈不要抄录，它们在下方的「附件与文件」里。\n' +
+  '## 附件与文件\n' +
+  '- 逐个列出用户提供或本轮涉及的文件：文件名、完整路径、一句话说明它是什么、用来做什么。\n' +
+  '- 路径必须原样保留（这是之后重读内容的唯一入口），不得省略、改写或编造。\n' +
+  '- 图片只记「有一张图，路径 xxx，内容是 xxx」，不要试图复述像素细节。\n' +
   '## 关键事实\n' +
   '- 来自助手回复与工具执行的关键信息：项目背景、技术选型、关键代码或配置、约束条件等。\n' +
   '## 已做决定\n' +
@@ -218,17 +265,18 @@ export class AgentService extends IpcService {
   // ==================== 对话控制 ====================
 
   /**
-   * 发送一条用户消息：正文 + 指定技能 + 文件附件（解析后的文本）按块组装为 user 消息。
-   * 技能块带 skill_name（模型侧按 text 消费技能 SKILL.md 全文，renderer 据此渲染技能卡片）；
-   * 文件块带 file_name（模型侧仍按 text 消费，renderer 据此按文件卡片渲染）。
+   * 发送一条用户消息：正文 + 指定技能 + 文件附件按块组装为 user 消息。
+   * 技能块带 skill_name（模型侧按 text 消费技能 SKILL.md 全文，renderer 据此渲染技能卡片）。
+   * 文件附件按大小分流（见 buildFileAttachmentBlocks）：小文本内联、大文本与文档落盘留路径，
+   * 消息块带 file_name（renderer 按文件卡片渲染）与 file_path（模型按需 read_file）。
    * 传整条 userMsg 给 agent（Agent.prompt 支持消息数组），图片以 base64 原样入模型，
-   * 落库时 persistMessageImages 再把图片转本地文件引用。
+   * 落库时 persistMessageImages 再把图片转本地文件引用（带像素尺寸）。
    */
   async prompt(
     sessionId: string,
     text: string,
     images?: ImageContent[],
-    files?: { name: string; text: string }[],
+    files?: { name: string; text: string; bytesBase64?: string }[],
     skills?: string[],
     options?: {
       voice?: boolean
@@ -246,8 +294,6 @@ export class AgentService extends IpcService {
       skillCount: skills?.length ?? 0,
       voice: options?.voice === true
     })
-    // 自动压缩：未压缩上下文接近模型窗口上限时静默摘要旧历史（失败不阻断对话）
-    await this.autoCompressIfNeeded(sessionId)
     // 用户指定技能：读取其 SKILL.md 全文注入消息（不存在/停用/读取失败时跳过该技能）
     const skillBlocks = await Promise.all(
       (skills ?? []).map(async (id) => {
@@ -267,6 +313,25 @@ export class AgentService extends IpcService {
         }
       })
     )
+    // 文件附件：小文本内联、其余落盘留路径（无副作用；先做才能把本次预算计入压缩判定）
+    const fileBlocks = await this.buildFileAttachmentBlocks(sessionId, files)
+    const blocks: (
+      | ImageContent
+      | { type: 'text'; text: string }
+      | { type: 'text'; text: string; file_name: string; file_path?: string }
+      | { type: 'text'; text: string; skill_name: string }
+    )[] = [
+      ...(text.trim() ? [{ type: 'text' as const, text }] : []),
+      ...skillBlocks.filter(
+        (b): b is { type: 'text'; text: string; skill_name: string } => b !== null
+      ),
+      ...fileBlocks,
+      ...(images ?? [])
+    ]
+    // 自动压缩：未压缩上下文接近模型窗口上限时静默摘要旧历史（失败不阻断对话）。
+    // 把「本次要发的内容」一起计入预算——否则一次拖进 20 张图/一个大文档不会触发压缩，
+    // 本次请求本身就会超窗。必须在 getOrCreateAgent 之前：压缩会驱逐 Agent 实例。
+    await this.autoCompressIfNeeded(sessionId, estimateContentTokens(blocks))
     const agent = await this.manager.getOrCreateAgent(sessionId)
     // 新一轮 run：重置轮次计数与超限标记
     this.manager.resetRunState(sessionId)
@@ -280,19 +345,6 @@ export class AgentService extends IpcService {
     if (options?.voice === true) {
       this.manager.beginVoiceRun(sessionId, options.voiceFast === true)
     }
-    const blocks: (
-      | ImageContent
-      | { type: 'text'; text: string }
-      | { type: 'text'; text: string; file_name: string }
-      | { type: 'text'; text: string; skill_name: string }
-    )[] = [
-      ...(text.trim() ? [{ type: 'text' as const, text }] : []),
-      ...skillBlocks.filter(
-        (b): b is { type: 'text'; text: string; skill_name: string } => b !== null
-      ),
-      ...(files ?? []).map((f) => ({ type: 'text' as const, text: f.text, file_name: f.name })),
-      ...(images ?? [])
-    ]
     // user 消息立即落库（assistant/toolResult 在 message_end 落库）；
     // 图片先落盘为本地附件，content 只存 file 引用（避免 base64 撑爆数据库）
     const userMsg: AgentMessage = {
@@ -331,6 +383,51 @@ export class AgentService extends IpcService {
         void notifyAgentFinished({ title: '任务出错', body: errorMsg })
         options?.onFinished?.(errorMsg)
       })
+  }
+
+  // ==================== 文件附件：内联 or 落盘引用 ====================
+
+  /**
+   * 组装文件附件块。分流规则（阈值见文件头常量）：
+   * - 小文本（非文档、≤8KB、≤200 行、本条消息内联合计 ≤16KB）→ 原文内联，模型一次读完
+   * - 其余（大文本、所有文档）→ 原文落盘，消息里只放「名称 + 大小 + 绝对路径 + 读取提示」
+   *
+   * 为什么不全转路径：小文件内联更划算——一次内联约 2k tokens，改「路径 + 工具读」
+   * 要多一轮调用，工具结果本身也进上下文。为什么大文件必须转：一份 PDF 解析后可达
+   * 30 万字符（doc-parser 上限），内联就是几万 tokens 永久驻留，且压缩时会被抄进摘要。
+   */
+  private async buildFileAttachmentBlocks(
+    sessionId: string,
+    files?: { name: string; text: string; bytesBase64?: string }[]
+  ): Promise<{ type: 'text'; text: string; file_name: string; file_path?: string }[]> {
+    const result: { type: 'text'; text: string; file_name: string; file_path?: string }[] = []
+    let inlineBudget = INLINE_TOTAL_MAX_BYTES
+    for (const f of files ?? []) {
+      const rawBytes = f.bytesBase64 ? Buffer.from(f.bytesBase64, 'base64') : null
+      const bytes = rawBytes?.byteLength ?? Buffer.byteLength(f.text, 'utf8')
+      const lines = countTextLines(f.text)
+      const canInline =
+        !isDocumentFile(f.name) &&
+        bytes <= INLINE_MAX_BYTES &&
+        lines <= INLINE_MAX_LINES &&
+        bytes <= inlineBudget
+      if (canInline) {
+        inlineBudget -= bytes
+        result.push({ type: 'text', text: f.text, file_name: f.name })
+        continue
+      }
+      // 有原始字节就用原文（read_file 能按 pdf/docx 重新解析并分段），否则退回已解析文本
+      const buffer = rawBytes ?? Buffer.from(f.text, 'utf8')
+      const saved = await saveAttachmentFile(sessionId, f.name, buffer)
+      result.push({
+        type: 'text',
+        text: buildAttachmentRefText(f.name, bytes, saved.path),
+        file_name: f.name,
+        file_path: saved.path
+      })
+      log.info('附件转为路径引用', { sessionId, name: f.name, bytes, path: saved.path })
+    }
+    return result
   }
 
   // ==================== 附件（剪贴板截图） ====================
@@ -526,14 +623,17 @@ export class AgentService extends IpcService {
   // ==================== 会话压缩 ====================
 
   /**
-   * 自动压缩：发送消息前估算「未压缩上下文」的 token 量，达到模型窗口阈值时静默压缩。
-   * - 触发时机：prompt() 入口（用户消息落库前），压缩后新建的 Agent 从压缩态 rehydrate
+   * 自动压缩：发送消息前估算「未压缩上下文 + 本次待发内容」的 token 量，
+   * 达到模型窗口阈值时静默压缩。
+   * - 触发时机：prompt() 里、本次消息落库与 Agent 创建之前
+   * - pendingTokens：本次要发的正文/附件/图片预算。必须计入——否则「一次拖进 20 张图」
+   *   不会触发压缩，本次请求直接撞提供方的上下文上限
    * - 仅压缩空闲会话：运行中的 Agent 不能驱逐（会打断生成），本函数内跳过
    * - 估算包含「活跃消息 + 压缩摘要」：摘要过长也会触发压缩（走摘要浓缩），
    *   防止摘要本身无限增长最终撑爆模型窗口
    * - 失败只记日志，绝不阻断本次对话（下一轮再试）
    */
-  private async autoCompressIfNeeded(sessionId: string): Promise<void> {
+  private async autoCompressIfNeeded(sessionId: string, pendingTokens = 0): Promise<void> {
     try {
       if (db.getSetting<boolean>(SETTING_AUTO_COMPRESS_ENABLED) === false) return
       // 运行中的会话不自动压缩（evict 会 abort 正在进行的生成）
@@ -546,22 +646,26 @@ export class AgentService extends IpcService {
       const threshold = this.getCompressThreshold()
       const limit = (contextWindow * threshold) / 100
       const allRows = db.listMessagesBySession(sessionId)
-      // 活跃窗口：压缩指针之后的消息，每次调用都会完整进入模型上下文
+      // 活跃窗口：压缩指针之后的消息，每次调用都会完整进入模型上下文。
+      // 用 estimateContentTokens 而非「只拼 text」：图片在旧口径下贡献 0，
+      // 图片堆积时压缩永远不触发，直到请求被模型拒绝。
       const active = allRows.filter(
         (r) => session.compressLastIndex === null || r.id > session.compressLastIndex
       )
-      const activeTokens = active.reduce((sum, r) => {
-        const m = fromMessageRow(r)
-        return sum + estimateTokens(extractMessageText((m as { content: unknown }).content))
-      }, 0)
+      const activeTokens = active.reduce(
+        (sum, r) =>
+          sum + estimateContentTokens((fromMessageRow(r) as { content?: unknown }).content),
+        0
+      )
       const summaryTokens = estimateTokens(session.compressSummary ?? '')
       // 摘要超过容量上限也必须触发（压缩时浓缩），否则摘要持续吃掉上下文
       const summaryOversize = summaryTokens > contextWindow * SUMMARY_MAX_FRACTION
-      if (activeTokens + summaryTokens < limit && !summaryOversize) return
+      if (activeTokens + summaryTokens + pendingTokens < limit && !summaryOversize) return
       log.info('触发自动压缩', {
         sessionId,
         activeTokens,
         summaryTokens,
+        pendingTokens,
         contextWindow,
         threshold
       })
@@ -613,7 +717,8 @@ export class AgentService extends IpcService {
     let toolTokens = 0
     for (const r of active) {
       const m = fromMessageRow(r)
-      const tokens = estimateTokens(extractMessageText((m as { content: unknown }).content))
+      // 与压缩判定同一口径：图片按尺寸折算，否则占用环会严重低估（一张截图 0 token）
+      const tokens = estimateContentTokens((m as { content?: unknown }).content)
       // 工具结果单独归类，其余（user/assistant）归入对话
       if (m.role === 'toolResult') toolTokens += tokens
       else chatTokens += tokens
@@ -682,14 +787,15 @@ export class AgentService extends IpcService {
       contextWindow > 0 && estimateTokens(summary) > contextWindow * SUMMARY_MAX_FRACTION
 
     // 自适应保留窗口：默认保留最近 COMPRESS_KEEP_COUNT 条；若该窗口已超
-    // 「阈值 × COMPRESS_HEADROOM」，则继续向前压，直到窗口落在目标以内
+    // 「阈值 × COMPRESS_HEADROOM」，则继续向前压，直到窗口落在目标以内。
+    // 口径与压缩判定一致（含图片按尺寸折算），否则「保留窗口里全是截图」会被低估、
+    // 压完仍然超限，下一轮又压，反复烧摘要调用。
     let keepStart = Math.max(0, allRows.length - COMPRESS_KEEP_COUNT)
     if (Number.isFinite(limit)) {
       const target = limit * COMPRESS_HEADROOM
       let sum = 0
       for (let i = allRows.length - 1; i >= keepStart; i--) {
-        const m = fromMessageRow(allRows[i])
-        sum += estimateTokens(extractMessageText((m as { content: unknown }).content))
+        sum += estimateContentTokens((fromMessageRow(allRows[i]) as { content?: unknown }).content)
         if (sum > target) {
           keepStart = i + 1
           break
@@ -724,8 +830,7 @@ export class AgentService extends IpcService {
       summaryOversize
     })
 
-    // 构造待压缩的输入：此前摘要（超限时截断）+ 新增消息（单条过大时截断），供模型增量合并
-    let summaryText = summary
+    // 构造待压缩的输入：此前摘要（超限时截断）+ 新增消息（按预算裁剪，附件只留路径）
     let note = ''
     if (summaryOversize) {
       // 摘要超容量上限：指示模型输出更紧凑的版本，打破「用户原话全量保留」的无限增长
@@ -733,38 +838,50 @@ export class AgentService extends IpcService {
         '此前摘要已超出容量上限，请把新摘要压缩得更紧凑：关键事实/已做决定/待办事项逐条保留，' +
         '用户原话仅保留最近几条，更早的用户消息只保留一句话大意。'
     }
-    const newText = newToCompress
-      .map((r) => {
-        const m = fromMessageRow(r)
-        let text = extractMessageText((m as { content: unknown }).content)
-        // 单条消息过大：截断为头尾片段，避免压缩调用本身溢出模型窗口
-        if (contextWindow > 0 && estimateTokens(text) > contextWindow) {
-          text = truncateMiddle(text, Math.floor(contextWindow * 0.6))
-        }
-        return `${m.role}: ${text}`
+    // 待压缩输入的预算：为模型输出预留后剩下的部分全给输入
+    const inputBudget = contextWindow > 0 ? contextWindow - COMPRESS_OUTPUT_BUDGET : Infinity
+    // 实际留给「新增对话」的额度（其余留给旧摘要），低于 1k 就没有压缩意义了
+    const lineBudget = Number.isFinite(inputBudget)
+      ? Math.max(1024, Math.floor(inputBudget * 0.7))
+      : Infinity
+
+    /** 按 dropBody 档位组装一次压缩输入（降级重试复用同一逻辑，只是输入更紧凑）。 */
+    const buildConversation = (dropBody: boolean): string => {
+      const newText = buildCompressLinesShared(newToCompress, lineBudget, {
+        dropAttachmentBody: dropBody,
+        absPath: attachmentAbsPath
       })
-      .join('\n')
-    if (contextWindow > 0) {
-      const inputBudget = contextWindow - COMPRESS_OUTPUT_BUDGET
-      if (inputBudget > 0) {
-        const newTokens = estimateTokens(newText)
-        const maxSummaryTokens = Math.max(0, inputBudget - newTokens)
+      let summaryText = summary
+      if (contextWindow > 0) {
+        const maxSummaryTokens = Math.max(0, inputBudget - estimateTokens(newText))
         if (estimateTokens(summaryText) > maxSummaryTokens) {
           summaryText = truncateMiddle(summaryText, maxSummaryTokens)
           note += '此前摘要过长，本次已截断（省略中间部分），请基于现有内容生成新摘要。'
         }
       }
+      return [
+        note.trim(),
+        ...(summaryText ? [`[此前摘要]\n${summaryText}`] : []),
+        ...(newText ? [`[新增对话]\n${newText}`] : [])
+      ]
+        .filter(Boolean)
+        .join('\n\n')
     }
-    const conversation = [
-      note.trim(),
-      ...(summaryText ? [`[此前摘要]\n${summaryText}`] : []),
-      ...(newText ? [`[新增对话]\n${newText}`] : [])
-    ]
-      .filter(Boolean)
-      .join('\n\n')
 
-    const result = await completeText(COMPRESS_SYSTEM_PROMPT, conversation, auxModel)
-    if (!result.text) throw new Error('压缩摘要生成失败')
+    // 第一次按完整档（附件留名称+路径+少量节选）；失败（多半是输入仍过大）再降一档重试：
+    // 附件只留「名称 + 路径」，正文全部丢弃。只重试一次，之后按失败上抛，不反复烧 token。
+    let result: CompleteTextResult
+    try {
+      result = await completeText(COMPRESS_SYSTEM_PROMPT, buildConversation(false), auxModel)
+      if (!result.text) throw new Error('压缩摘要为空')
+    } catch (err) {
+      log.warn('压缩调用失败，用精简输入重试一次', {
+        sessionId,
+        error: err instanceof Error ? err.message : String(err)
+      })
+      result = await completeText(COMPRESS_SYSTEM_PROMPT, buildConversation(true), auxModel)
+      if (!result.text) throw new Error('压缩摘要生成失败')
+    }
     // 压缩摘要也是一次 LLM 调用，计入 token 统计（usage_logs.kind='compress'）
     db.recordUsage({
       sessionId,

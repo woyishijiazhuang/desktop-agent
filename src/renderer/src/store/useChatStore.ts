@@ -491,6 +491,11 @@ export const useChatStore = defineStore('chat', () => {
   ): Promise<void> {
     const trimmed = text.trim()
     const images = toImageBlocks(attachments)
+    // 文件附件：小文本带 text（内联），文档只带 bytesBase64（main 侧落盘留路径）。
+    // 两类都要进 userBlocks，不能按 text 非空过滤，否则文档会被静默丢掉。
+    const fileAttachments = (attachments ?? []).filter(
+      (a): a is ComposerAttachment => a.kind === 'file' && (!!a.text || !!a.bytesBase64)
+    )
     // 用户正文 + 指定技能块 + 文件内容块 + 图片 block（顺序：正文 → 技能 → 文件 → 图片）
     const userBlocks: (
       | FileTextBlock
@@ -500,9 +505,13 @@ export const useChatStore = defineStore('chat', () => {
     )[] = [
       ...(trimmed ? [{ type: 'text' as const, text: trimmed }] : []),
       ...(skills ?? []).map((id) => ({ type: 'text' as const, text: '', skill_name: id })),
-      ...(attachments ?? [])
-        .filter((a): a is ComposerAttachment & { text: string } => a.kind === 'file' && !!a.text)
-        .map((a) => ({ type: 'text' as const, text: a.text, file_name: a.name })),
+      // 乐观气泡里正文未知（文档的引用说明由 main 生成），先用空串占位，
+      // 让卡片按 file_name 显示「正在准备」；权威消息回来后替换为带 file_path 的版本
+      ...fileAttachments.map((a) => ({
+        type: 'text' as const,
+        text: a.text ?? '',
+        file_name: a.name
+      })),
       ...images
     ]
     if (current.value?.isBusy || userBlocks.length === 0) return
@@ -558,15 +567,19 @@ export const useChatStore = defineStore('chat', () => {
     state.isBusy = true
     state.error = null
     state.lastTurnFailed = false
-    const files = userBlocks.filter(
-      (b): b is FileTextBlock => b.type === 'text' && 'file_name' in b
-    )
+    const files = fileAttachments
     try {
       await mainClient.agent.prompt(
         sessionId,
         trimmed,
         images.length > 0 ? images : undefined,
-        files.length > 0 ? files.map((f) => ({ name: f.file_name, text: f.text })) : undefined,
+        files.length > 0
+          ? files.map((a) => ({
+              name: a.name,
+              text: a.text ?? '',
+              bytesBase64: a.bytesBase64
+            }))
+          : undefined,
         skills && skills.length > 0 ? skills : undefined,
         options?.voice ? { voice: true, voiceFast: options.voiceFast === true } : undefined
       )

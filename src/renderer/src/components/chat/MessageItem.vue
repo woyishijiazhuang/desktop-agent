@@ -619,7 +619,13 @@ provide(chatMessageContextKey, messageId)
             :name="s.skill_name"
             :text="s.text"
           />
-          <UserFileBlock v-for="(f, i) in userFiles" :key="i" :name="f.file_name" :text="f.text" />
+          <UserFileBlock
+            v-for="(f, i) in userFiles"
+            :key="i"
+            :name="f.file_name"
+            :text="f.text"
+            :path="f.file_path"
+          />
           <!-- steer 排队中：展示「等待注入」，消费后权威替换消失 -->
           <div v-if="isPendingSteer" class="row__steer-pending">
             <NIcon :size="12"><HourglassOutline /></NIcon>

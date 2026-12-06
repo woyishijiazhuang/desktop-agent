@@ -43,8 +43,14 @@ export interface ComposerAttachment {
   mimeType?: string
   /** image：base64（无 data: 前缀，发送时构造 ImageContent） */
   base64?: string
-  /** file：纯文本 / 文档解析后的文本内容 */
+  /** file：纯文本原文；文档在落盘引用模式下为空（原文由 bytesBase64 携带） */
   text?: string
+  /**
+   * file：原始文件字节（base64，无 data: 前缀）。
+   * 文档一律以原文交给 main 侧落盘，由模型按需 read_file 读取，
+   * 避免解析后的几十万字符文本每轮都占满上下文。
+   */
+  bytesBase64?: string
 }
 
 /** 输入框草稿中的已选技能（id + 展示名，发送后清空）。 */

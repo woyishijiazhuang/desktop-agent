@@ -14,7 +14,7 @@ import {
   deleteSessionAttachments,
   copyAttachmentToSession,
   attachmentRoot,
-  saveImageAttachment,
+  saveImageRef,
   isLocalFileRef,
   fileRefToKey,
   toFileRef
@@ -554,8 +554,8 @@ async function rewriteImages(
     const dataUrl = /^data:([^;]+);base64,(.+)$/s.exec(data)
     if (dataUrl) {
       try {
-        const key = await saveImageAttachment(sessionId, dataUrl[1], dataUrl[2])
-        out.push({ ...block, data: toFileRef(key) })
+        const ref = await saveImageRef(sessionId, dataUrl[1], dataUrl[2])
+        out.push({ ...block, data: ref })
         stats.copiedImages++
       } catch (err) {
         log.warn('导入内嵌图片失败', { error: err instanceof Error ? err.message : String(err) })

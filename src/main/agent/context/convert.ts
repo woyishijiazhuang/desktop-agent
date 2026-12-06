@@ -9,12 +9,13 @@ import type {
 } from '@earendil-works/pi-ai'
 import type { Message as DbMessage, CreateMessageParams, MessageMetadata } from '../../database'
 import {
-  saveImageAttachment,
+  saveImageRef,
   isLocalFileRef,
-  toFileRef,
   fileRefToKey,
+  attachmentAbsPath,
   readAttachmentBase64
 } from './attachment'
+import { contentToCompressText as compressText } from '@shared/compress-text'
 
 // ==================== AgentMessage → DB 行参数（落库） ====================
 
@@ -139,9 +140,19 @@ export function fromMessageRow(row: DbMessage): AgentMessage {
 // ==================== 图片附件落盘 / 还原 ====================
 
 /**
- * 落库前持久化 user 消息中的图片：base64 → 本地附件文件，data 替换为 file 引用。
+ * 历史图片还原上限：只把最近 N 张读回 base64，更早的转成「可重读占位」。
+ *
+ * 为什么不全部还原：每条历史图片都会在**每一轮请求**里以 base64 重发一遍，
+ * 既吃窗口也吃请求体字节（提供方普遍有 32MB 上限）。留最近若干张保证
+ * 「刚才那张图」的上下文连续，更早的靠 read_file + 路径按需重看——
+ * 与 Claude Code「压缩保留文件名、模型按名重读磁盘」同一思路。
+ */
+const KEEP_RECENT_IMAGES = 6
+
+/**
+ * 落库前持久化 user 消息中的图片：base64 → 本地附件文件，data 替换为
+ * 带像素尺寸的 file 引用（尺寸供 token 估算，避免压缩判定对图片盲视）。
  * 仅处理 user 消息（assistant/toolResult 无 image block）；非 user 或无图片时原样返回。
- * 落库的 content 因此只含轻量引用，图片本体在磁盘上。
  */
 export async function persistMessageImages(
   sessionId: string,
@@ -154,8 +165,8 @@ export async function persistMessageImages(
   let changed = false
   for (const block of content) {
     if (block.type === 'image' && typeof block.data === 'string' && !isLocalFileRef(block.data)) {
-      const key = await saveImageAttachment(sessionId, block.mimeType, block.data)
-      blocks.push({ type: 'image', data: toFileRef(key), mimeType: block.mimeType })
+      const ref = await saveImageRef(sessionId, block.mimeType, block.data)
+      blocks.push({ type: 'image', data: ref, mimeType: block.mimeType })
       changed = true
     } else {
       blocks.push(block)
@@ -165,20 +176,44 @@ export async function persistMessageImages(
   return { ...msg, content: blocks }
 }
 
-/** 把消息 content 中的本地附件引用（file:）读盘还原为 base64（agent 输入态）。 */
-async function resolveLocalImages(msg: AgentMessage): Promise<AgentMessage> {
+/** 图片引用的占位文本：保留路径，模型可用 read_file 重看。 */
+function imagePlaceholder(ref: string): string {
+  const abs = attachmentAbsPath(fileRefToKey(ref))
+  return `[图片已省略，原图在 ${abs}，需要时用 read_file 查看]`
+}
+
+/**
+ * 把 content 里的本地图片引用按「最近 N 张」策略处理：
+ * - 最近的 keep 张 → 读盘还原 base64（模型直接可见）
+ * - 更早的 → 替换为带路径的文本占位（模型需要时 read_file 重看）
+ * total/remaining 由调用方（rowsToAgentMessages）跨消息统一计数，
+ * 保证「最近」是整段历史意义上的最近，而不是每条消息各自最近。
+ */
+async function resolveLocalImages(
+  msg: AgentMessage,
+  keep: { remaining: number }
+): Promise<AgentMessage> {
   const content = (msg as { content: unknown }).content
   if (!Array.isArray(content)) return msg
   let changed = false
   const blocks = await Promise.all(
     content.map(async (b) => {
       const block = b as { type?: string; data?: unknown; mimeType?: string }
-      if (block.type === 'image' && typeof block.data === 'string' && isLocalFileRef(block.data)) {
-        changed = true
+      if (block.type !== 'image' || typeof block.data !== 'string' || !isLocalFileRef(block.data)) {
+        return b
+      }
+      changed = true
+      if (keep.remaining <= 0) {
+        return { type: 'text' as const, text: imagePlaceholder(block.data) }
+      }
+      keep.remaining -= 1
+      // 读盘失败（附件被清理/手动删除）不能让整条历史挂掉：退化成占位文本
+      try {
         const data = await readAttachmentBase64(fileRefToKey(block.data))
         return { ...block, data }
+      } catch {
+        return { type: 'text' as const, text: imagePlaceholder(block.data) }
       }
-      return b
     })
   )
   if (!changed) return msg
@@ -187,7 +222,7 @@ async function resolveLocalImages(msg: AgentMessage): Promise<AgentMessage> {
 
 /**
  * 将 DB 消息行数组转换为 AgentMessage[]，用于 Agent 初始化。
- * 图片附件引用会异步读盘还原为 base64（模型输入需要真实图像数据）。
+ * 图片附件引用按「最近 KEEP_RECENT_IMAGES 张」还原为 base64，更早的转占位文本。
  * compressSummary 暂不处理（Phase 3 用 transformContext 注入），此处保留参数。
  */
 export async function rowsToAgentMessages(
@@ -196,9 +231,22 @@ export async function rowsToAgentMessages(
 ): Promise<AgentMessage[]> {
   // Phase 3 用 _compressSummary 经 transformContext 注入压缩摘要
   void _compressSummary
-  const result: AgentMessage[] = []
-  for (const row of rows) {
-    result.push(await resolveLocalImages(fromMessageRow(row)))
+  // 从最新消息往回走：先到先得地把「最近 N 张」配额用完，更早的一律转占位。
+  // 正向遍历会让最早的消息抢到配额，正好反了。
+  const keepCounter = { remaining: KEEP_RECENT_IMAGES }
+  const reversed: AgentMessage[] = []
+  for (let i = rows.length - 1; i >= 0; i--) {
+    reversed.push(await resolveLocalImages(fromMessageRow(rows[i]), keepCounter))
   }
-  return result
+  return reversed.reverse()
+}
+
+// ==================== 压缩输入：附件剥离 ====================
+
+/**
+ * 压缩输入的消息文本（main 侧薄封装）：纯逻辑在 @shared/compress-text（可单测），
+ * 这里只注入「附件 key → 绝对路径」这一件 main 才有的依赖。
+ */
+export function contentToCompressText(content: unknown, dropAttachmentBody = false): string {
+  return compressText(content, { dropAttachmentBody, absPath: attachmentAbsPath })
 }

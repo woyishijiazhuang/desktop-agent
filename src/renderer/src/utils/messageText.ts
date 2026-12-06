@@ -4,8 +4,17 @@
  */
 export interface FileTextBlock {
   type: 'text'
+  /**
+   * 内联模式：文件原文。
+   * 落盘引用模式：main 侧生成的「名称 + 路径 + 读取提示」说明文字（不含正文）。
+   */
   text: string
   file_name: string
+  /**
+   * 落盘引用模式下 main 回填的绝对路径；内联模式无此字段。
+   * UI 据此把卡片显示为「已保存，AI 可按需读取」，而不是可展开的正文。
+   */
+  file_path?: string
 }
 
 /** 判断某 block 是否为文件内容块（text + file_name）。 */
