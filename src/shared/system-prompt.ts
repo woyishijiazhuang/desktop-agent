@@ -123,7 +123,8 @@ function detectPlatform(): { platform: string; arch: string } {
 /**
  * 当前持久化 shell 描述（与 bash-session.resolveShell 的选择逻辑对应）：
  * - macOS/Linux：bash
- * - Windows：PATH 有 bash（Git Bash）时为 bash，否则 PowerShell
+ * - Windows：有可用 Git Bash（PATH 或常见安装目录）时为 bash，否则 PowerShell；
+ *   WSL 的 bash 不参与选择（Windows 路径语义不兼容）
  * 渲染进程无 process.platform 时返回通用描述（该分支仅设置页占位符使用）。
  */
 function shellDesc(platform: string): string {

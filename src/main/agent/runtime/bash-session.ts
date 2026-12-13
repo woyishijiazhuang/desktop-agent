@@ -1,5 +1,6 @@
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
-import { createWriteStream } from 'node:fs'
+import { createWriteStream, existsSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { createLogger } from '../../utils/log'
 
@@ -36,12 +37,97 @@ function formatSpeed(bytesPerSec: number): string {
   return `${formatBytes(bytesPerSec)}/s`
 }
 
-/** 可用的持久化 shell 形态（跨平台）：macOS/Linux 用 bash；Windows 优先 bash（Git Bash
- * 在 PATH 时），否则回落 PowerShell（Win10+ 系统自带）。 */
+/** 可用的持久化 shell 形态（跨平台）：macOS/Linux 用 bash；Windows 优先 Git Bash
+ * （PATH 或常见安装目录），找不到可用 Git Bash 时回落 PowerShell（Win10+ 系统自带）。
+ * WSL 的 bash 不参与选择（Windows 路径语义不兼容，见 resolveShell）。 */
 export interface ShellSpec {
   command: string
   args: string[]
   kind: 'bash' | 'powershell'
+}
+
+/** 探测标记：Windows 上顺带识别 bash 实现（Git Bash/MSYS2 输出 msys，WSL 输出 linux-gnu）。 */
+const SHELL_PROBE_MARK = '__PI_SHELL_PROBE__'
+
+/**
+ * Windows 上的 bash 候选（Git for Windows / MSYS2）。
+ *
+ * 明确排除 WSL 的 bash（`C:\Windows\System32\bash.exe` 与 `WindowsApps\bash.exe`）：
+ * 它虽然叫 bash，但文件系统是 Linux 视图 —— 应用传给 shell 的是 Windows 绝对路径
+ * （`E:\work\...`），WSL 里既 `cd` 不进去，也看不到 Windows 安装的 node / python；
+ * 另外在 detached 方式启动时它的 stdin/stdout 不会接到管道上（实测命令无输出、30s 超时）。
+ * `WindowsApps\bash.exe` 则是未安装 WSL 时的商店跳板，同样不可用。
+ *
+ * 顺序：PATH 上的 bash（排除 WSL）→ PATH 上 git.exe 同级的 bin/bash.exe → 常见 Git 安装目录。
+ */
+function windowsBashCandidates(): string[] {
+  const dirs = (process.env.PATH ?? process.env.Path ?? '')
+    .split(';')
+    .map((d) => d.trim())
+    .filter(Boolean)
+  const out: string[] = []
+  const push = (p: string): void => {
+    if (p && !out.includes(p)) out.push(p)
+  }
+  for (const dir of dirs) {
+    const p = join(dir, 'bash.exe')
+    if (existsSync(p) && !isWslBashPath(p)) push(p)
+  }
+  // git.exe 通常在 <Git>\cmd，bash.exe 在 <Git>\bin
+  for (const dir of dirs) {
+    if (!existsSync(join(dir, 'git.exe'))) continue
+    push(join(dirname(dir), 'bin', 'bash.exe'))
+  }
+  const programFiles = process.env.ProgramFiles ?? 'C:\\Program Files'
+  const programFilesX86 = process.env['ProgramFiles(x86)'] ?? 'C:\\Program Files (x86)'
+  push(join(programFiles, 'Git', 'bin', 'bash.exe'))
+  push(join(programFilesX86, 'Git', 'bin', 'bash.exe'))
+  if (process.env.LOCALAPPDATA) {
+    push(join(process.env.LOCALAPPDATA, 'Programs', 'Git', 'bin', 'bash.exe'))
+  }
+  return out.filter((p) => existsSync(p))
+}
+
+/** 是否是 WSL / WindowsApps 提供的 bash（Windows 路径语义不兼容，见 windowsBashCandidates）。 */
+function isWslBashPath(p: string): boolean {
+  return /[\\/](?:System32|WindowsApps)[\\/]bash\.exe$/i.test(p)
+}
+
+/**
+ * 验证 bash 可用且不是 WSL。
+ * 只检查 spawn 是否报错不够：WSL 未初始化 / 没有发行版时 bash.exe 仍能启动（spawn 无 error），
+ * 只是以非 0 退出；必须同时看退出码与 $OSTYPE。
+ */
+function probeWindowsBash(exe: string): boolean {
+  // 同时验证能 `cd` 进 Windows 绝对路径：应用每次执行命令都会先 cd 到工作区。
+  // 有些 bash 实现（如 Cygwin / 部分 MSYS 变体）只认 POSIX 路径，会在这一步失败。
+  const script = `printf '%s:%s' '${SHELL_PROBE_MARK}' "$OSTYPE" && cd ${shellQuote(
+    process.cwd(),
+    'bash'
+  )}`
+  const probe = spawnSync(exe, ['--noprofile', '--norc', '-c', script], {
+    timeout: 5_000,
+    windowsHide: true,
+    encoding: 'utf8',
+    env: process.env
+  })
+  if (probe.error || probe.status !== 0) return false
+  const out = `${probe.stdout ?? ''}${probe.stderr ?? ''}`
+  // 只接受 MSYS/MinGW 系（Git for Windows / MSYS2）：Cygwin 的 /cygdrive 路径模型同样
+  // 无法直接 cd 进 Windows 盘符路径，排除。
+  return new RegExp(`${SHELL_PROBE_MARK}:(msys|mingw)`, 'i').test(out)
+}
+
+/** 把目录插到 Windows PATH 最前：后续 spawn('bash') 与 agent 自己调用的 bash/git 命中同一实现。 */
+function prependPathDir(dir: string): void {
+  const key = process.env.PATH !== undefined ? 'PATH' : 'Path'
+  const current = process.env[key] ?? ''
+  const dirs = current
+    .split(';')
+    .map((d) => d.trim())
+    .filter(Boolean)
+    .filter((d) => d.toLowerCase() !== dir.toLowerCase())
+  process.env[key] = [dir, ...dirs].join(';')
 }
 
 /** 模块级缓存：首次使用时探测一次（spawnSync 探测 bash 是否存在，约几十 ms）。 */
@@ -52,19 +138,30 @@ export function resolveShell(): ShellSpec {
     resolvedShell = { command: 'bash', args: ['--noprofile', '--norc', '-s'], kind: 'bash' }
     return resolvedShell
   }
-  // Windows：PATH 里探测 bash（Git Bash 等）；探测不到用 PowerShell
-  const probe = spawnSync('bash', ['-c', 'exit 0'], { timeout: 5_000 })
-  if (!probe.error) {
-    resolvedShell = { command: 'bash', args: ['--noprofile', '--norc', '-s'], kind: 'bash' }
-  } else {
-    // -Command -：从 stdin 逐行读取并执行脚本语句；-NonInteractive 防提示卡死
-    resolvedShell = {
-      command: 'powershell.exe',
-      args: ['-NoProfile', '-NoLogo', '-NonInteractive', '-Command', '-'],
-      kind: 'powershell'
+  // Windows：优先 Git Bash（Windows 路径语义 + 能看到本机 node/python）；不可用则 PowerShell。
+  for (const candidate of windowsBashCandidates()) {
+    if (probeWindowsBash(candidate)) {
+      prependPathDir(dirname(candidate))
+      resolvedShell = { command: 'bash', args: ['--noprofile', '--norc', '-s'], kind: 'bash' }
+      log.info('已选择持久 shell', {
+        platform: process.platform,
+        kind: 'bash',
+        path: candidate
+      })
+      return resolvedShell
     }
+    log.warn('忽略不可用的 Windows bash 候选', {
+      candidate,
+      wsl: isWslBashPath(candidate)
+    })
   }
-  log.info('已选择持久 shell', { platform: process.platform, kind: resolvedShell.kind })
+  // -Command -：从 stdin 逐行读取并执行脚本语句；-NonInteractive 防提示卡死
+  resolvedShell = {
+    command: 'powershell.exe',
+    args: ['-NoProfile', '-NoLogo', '-NonInteractive', '-Command', '-'],
+    kind: 'powershell'
+  }
+  log.info('已选择持久 shell', { platform: process.platform, kind: 'powershell' })
   return resolvedShell
 }
 
@@ -110,12 +207,18 @@ export function setBashSandboxWrapper(wrapper: BashSandboxWrapper | null): void 
  * 命令完成哨兵（固定格式便于正则匹配）：bash 用 printf；PowerShell 用 Write-Output
  * + $LASTEXITCODE（无原生命令时 $LASTEXITCODE 可能为 $null，取 0 兜底）。
  * 两种 shell 的输出行均以 \n 结束（正则兼容 \r）。
+ *
+ * 哨兵前主动补一个换行：命令输出不一定是行尾结束的（`printf x`、`curl -s`、
+ * `node -p` 都可能没有结尾换行），直接拼接会把哨兵粘在最后一行上，按行匹配失败
+ * 只能等 30s 超时。onSentinel 会把这个补的换行连同哨兵一起剔除。
  */
 const SENTINEL_RE = /^__PI_BASH_DONE_([0-9a-f-]{36})__:(-?\d+)\r?$/
 function sentinelCmd(id: string, kind: 'bash' | 'powershell'): string {
   return kind === 'bash'
-    ? `printf '__PI_BASH_DONE_${id}__:%d\\n' "$?"`
-    : `Write-Output "__PI_BASH_DONE_${id}__:$(if ($null -ne $LASTEXITCODE) { $LASTEXITCODE } else { 0 })"`
+    ? `printf '\\n__PI_BASH_DONE_${id}__:%d\\n' "$?"`
+    : // $LASTEXITCODE 只在原生命令后更新；命令是 cmdlet 时要回退到 $?（成功 0 / 失败 1），
+      // 否则会沿用上一条原生命令的退出码（见 run() 里每条命令前的清零）
+      `$__pi_ec = if ($null -ne $LASTEXITCODE) { $LASTEXITCODE } elseif ($?) { 0 } else { 1 }; Write-Output ""; Write-Output "__PI_BASH_DONE_${id}__:$__pi_ec"`
 }
 
 /** shell 单引号转义（cwd 参数 cd 用）：bash 用 '\''，PowerShell 用 ''。 */
@@ -128,6 +231,40 @@ function cdCmd(cwd: string, kind: 'bash' | 'powershell'): string {
   return kind === 'bash'
     ? `cd ${shellQuote(cwd, kind)} || exit 1`
     : `Set-Location -LiteralPath ${shellQuote(cwd, kind)}; if (-not $?) { exit 1 }`
+}
+
+/**
+ * 终止子进程及其子孙。
+ * - Windows 没有进程组信号：`process.kill(-pid)` 会抛错，必须用 `taskkill /T`；
+ *   `/F` 等价 SIGKILL（控制台进程没有可靠的温和终止方式，与其他平台的实际效果一致）。
+ * - Unix 先按进程组发信号，失败再退回单进程 kill。
+ */
+function killChildTree(child: ChildProcess, sig: 'SIGINT' | 'SIGTERM' | 'SIGKILL'): void {
+  if (child.pid === undefined) return
+  if (process.platform === 'win32') {
+    try {
+      spawn('taskkill', ['/F', '/T', '/PID', String(child.pid)], {
+        stdio: 'ignore',
+        windowsHide: true
+      }).unref()
+      return
+    } catch {
+      // taskkill 拉起失败：退回 child.kill（只杀根进程，聊胜于无）
+    }
+    try {
+      child.kill()
+    } catch {
+      // 进程已退出，忽略
+    }
+    return
+  }
+  try {
+    process.kill(-child.pid, sig)
+    return
+  } catch {
+    // 进程组已不存在，忽略
+  }
+  child.kill(sig)
 }
 
 /**
@@ -265,8 +402,10 @@ export class PersistentShell {
     const child = spawn(argv[0], argv.slice(1), {
       cwd,
       env: spawnEnv,
-      // 独立进程组：超时/中止/销毁时可整体 kill 命令及其全部子进程
-      detached: true,
+      // Windows 不能用 detached：WSL bash / PowerShell 在 detached 下 stdin/stdout 接不上，
+      // 命令既不执行也没有输出（实测）；进程树终止改由 taskkill /T 负责。
+      detached: process.platform !== 'win32',
+      windowsHide: true,
       stdio: ['pipe', 'pipe', 'pipe']
     })
     this.child = child
@@ -305,8 +444,16 @@ export class PersistentShell {
     // 沙箱/包装为异步操作：启动失败（fail-closed）在此抛错，命令不入队
     const child = await this.ensureStarted(opts.env ?? {}, cwd)
     const spec = resolveShell()
-    // cwd 显式指定时先 cd（失败即退出码 1），保证参数权威且与旧版按 cwd 启动语义一致
-    const effective = cwd ? `${cdCmd(cwd, spec.kind)}\n${command}` : command
+    // cwd 显式指定时先 cd（失败即退出码 1），保证参数权威且与旧版按 cwd 启动语义一致。
+    // PowerShell 额外清零 $LASTEXITCODE：它只在原生命令后更新，不清零会把上一条命令的
+    // 退出码当成这一条的结果（cmdlet 成功也会被误报为失败）。
+    const effective = [
+      cwd ? cdCmd(cwd, spec.kind) : '',
+      spec.kind === 'powershell' ? '$global:LASTEXITCODE = $null' : '',
+      command
+    ]
+      .filter(Boolean)
+      .join('\n')
     const id = randomUUID()
     const cmd: PendingCommand = {
       id,
@@ -373,12 +520,21 @@ export class PersistentShell {
     }
   }
 
-  /** 哨兵到达：结束队首命令（从原始输出剔除哨兵行），推进队列。 */
+  /** 哨兵到达：结束队首命令（从原始输出剔除哨兵行与哨兵前补的换行），推进队列。 */
   private onSentinel(id: string, exitCode: number, sentinelText: string): void {
     const front = this.queue[0]
     if (!front || front.id !== id) return
     const rawIdx = front.outputOut.lastIndexOf(sentinelText)
-    if (rawIdx >= 0) front.outputOut = front.outputOut.slice(0, rawIdx)
+    if (rawIdx >= 0) {
+      // sentinelCmd 在哨兵前主动补了一个换行；一并剔除，避免给「输出不以换行结尾」
+      // 的命令凭空多出一行，或让空输出变成一行空白。
+      let start = rawIdx
+      if (start > 0 && front.outputOut[start - 1] === '\n') {
+        start--
+        if (start > 0 && front.outputOut[start - 1] === '\r') start--
+      }
+      front.outputOut = front.outputOut.slice(0, start)
+    }
     if (front.timer) {
       clearTimeout(front.timer)
       front.timer = null
@@ -529,15 +685,7 @@ export class PersistentShell {
   }
 
   private killGroup(child: ChildProcess, sig: 'SIGINT' | 'SIGTERM' | 'SIGKILL'): void {
-    if (child.pid !== undefined) {
-      try {
-        process.kill(-child.pid, sig)
-        return
-      } catch {
-        // 进程组已不存在，忽略
-      }
-    }
-    child.kill(sig)
+    killChildTree(child, sig)
   }
 
   /** 显式销毁（应用退出等）：SIGTERM → 宽限期 → SIGKILL。 */
@@ -720,21 +868,11 @@ export class BackgroundShell {
     })
   }
 
-  /** 终止进程组（SIGTERM → 宽限期 → SIGKILL）。 */
+  /** 终止进程树（Windows taskkill /T；Unix SIGTERM → 宽限期 → SIGKILL）。 */
   kill(): void {
     const child = this.child
     if (this.exited) return
-    const send = (sig: 'SIGTERM' | 'SIGKILL'): void => {
-      if (child.pid !== undefined) {
-        try {
-          process.kill(-child.pid, sig)
-          return
-        } catch {
-          // 进程组已不存在
-        }
-      }
-      child.kill(sig)
-    }
+    const send = (sig: 'SIGTERM' | 'SIGKILL'): void => killChildTree(child, sig)
     send('SIGTERM')
     setTimeout(() => {
       if (!this.exited) send('SIGKILL')
@@ -1100,8 +1238,9 @@ class BashSessionManager {
       const child = spawn(sandboxed.argv[0], sandboxed.argv.slice(1), {
         cwd: opts.cwd,
         env: sandboxed.env,
-        // 独立进程组：超时/中止可整组终止
-        detached: true,
+        // 独立进程组：超时/中止可整组终止（Windows 用 taskkill /T，见 killChildTree）
+        detached: process.platform !== 'win32',
+        windowsHide: true,
         stdio: ['ignore', 'pipe', 'pipe']
       })
       const finish = (exitCode: number | null): void => {
@@ -1124,17 +1263,7 @@ class BashSessionManager {
           aborted
         })
       }
-      const kill = (sig: NodeJS.Signals): void => {
-        if (child.pid !== undefined) {
-          try {
-            process.kill(-child.pid, sig)
-            return
-          } catch {
-            // 进程组已不存在，忽略
-          }
-        }
-        child.kill(sig)
-      }
+      const kill = (sig: 'SIGTERM' | 'SIGKILL'): void => killChildTree(child, sig)
       const onAbort = (): void => {
         aborted = true
         kill('SIGTERM')
@@ -1199,16 +1328,25 @@ class BashSessionManager {
       child = spawn(sandboxed.argv[0], sandboxed.argv.slice(1), {
         cwd: opts.cwd,
         env: sandboxed.env,
-        detached: true,
+        detached: process.platform !== 'win32',
+        windowsHide: true,
         // stdin 保持管道：交互式命令可通过 bash_input 应答（无需应答的命令不受影响）
         stdio: ['pipe', 'pipe', 'pipe']
       })
     } else {
-      child = spawn(command, {
-        shell: true,
+      // 与持久 shell 使用同一实现：以前 `shell: true` 在 Windows 上会落到 cmd.exe，
+      // 与提示词/工具描述里的 bash / PowerShell 语法不一致；在 Unix 上则是 /bin/sh，
+      // 同样会丢掉 bash 专有语法（`[[ ]]`、数组等）。
+      const spec = resolveShell()
+      const spawnArgs =
+        spec.kind === 'bash'
+          ? ['--noprofile', '--norc', '-c', command]
+          : ['-NoProfile', '-NoLogo', '-NonInteractive', '-Command', command]
+      child = spawn(spec.command, spawnArgs, {
         cwd: opts.cwd,
         env: opts.env,
-        detached: true,
+        detached: process.platform !== 'win32',
+        windowsHide: true,
         // stdin 保持管道：交互式命令可通过 bash_input 应答（无需应答的命令不受影响）
         stdio: ['pipe', 'pipe', 'pipe']
       })
