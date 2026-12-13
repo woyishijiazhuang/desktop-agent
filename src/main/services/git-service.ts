@@ -56,7 +56,9 @@ async function git(workdir: string, args: string[]): Promise<string> {
   const { stdout } = await execFileAsync('git', ['-C', workdir, ...args], {
     timeout: GIT_TIMEOUT_MS,
     // 关闭交互式提示：凭据/分页弹窗会让查询挂住直到超时
-    env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_PAGER: 'cat' }
+    env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_PAGER: 'cat' },
+    // Windows 下不隐藏会为每次查询闪一个控制台窗口（分支胶囊会周期性查询）
+    windowsHide: true
   })
   return stdout
 }
