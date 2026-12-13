@@ -53,47 +53,64 @@ export function invalidateRuntimeCache(): void {
   cache = null
 }
 
-/** 探测单个运行时：PATH 查找 → （macOS 占位 guard）→ 执行 --version 取版本。 */
+/** 探测单个运行时：PATH 查找 → （macOS 占位 guard）→ 逐个候选执行 --version 取版本。 */
 async function probeRuntime(kind: RuntimeKind): Promise<RuntimeInfo> {
   const env = { ...process.env, ...(await getShellEnv()) } as Record<string, string>
-  const bin = findExecutable(RUNTIME_COMMANDS[kind], env)
-  if (!bin) return { kind, found: false, error: NOT_FOUND_ERROR[kind] }
+  const bins = findExecutables(RUNTIME_COMMANDS[kind], env)
+  if (bins.length === 0) return { kind, found: false, error: NOT_FOUND_ERROR[kind] }
 
   // macOS：未安装 Xcode Command Line Tools 时 /usr/bin/python3 只是系统占位 shim，
   // 一旦执行会弹出「安装命令行开发者工具」系统弹窗 —— 探测动作不该打扰用户。
-  if (process.platform === 'darwin' && /\/usr\/bin\/python3?$/.test(bin)) {
-    const cltReady = await hasCommandLineTools()
-    if (!cltReady) {
-      return {
-        kind,
-        found: false,
-        command: bin,
-        error: '系统自带的 python3 是占位程序，需先安装 Xcode Command Line Tools'
+  const macPlaceholder: string[] = []
+  for (const bin of bins) {
+    if (process.platform === 'darwin' && /\/usr\/bin\/python3?$/.test(bin)) {
+      const cltReady = await hasCommandLineTools()
+      if (!cltReady) {
+        macPlaceholder.push(bin)
+        continue
       }
     }
+    const version = await probeVersion(bin, env)
+    if (version) return { kind, found: true, command: bin, version }
   }
 
-  const version = await probeVersion(bin, env)
-  if (!version) {
+  if (macPlaceholder.length > 0) {
     return {
       kind,
       found: false,
-      command: bin,
-      error: `找到 ${bin}，但执行 --version 失败（可能损坏或无执行权限）`
+      command: macPlaceholder[0],
+      error: '系统自带的 python3 是占位程序，需先安装 Xcode Command Line Tools'
     }
   }
-  return { kind, found: true, command: bin, version }
+  // 候选都执行失败：报首个（优先级最高）候选，便于用户排查。
+  // 典型场景：Windows 的 WindowsApps\python3.exe 是应用商店跳板，存在但 --version 失败，
+  // 而后面真正可用的 python.exe / py.exe 仍应继续尝试（不能因为首个命中就放弃）。
+  return {
+    kind,
+    found: false,
+    command: bins[0],
+    error: `找到 ${bins[0]}，但执行 --version 失败（可能损坏、无执行权限或为应用商店占位程序）`
+  }
 }
 
-/** 在 PATH 中查找可执行文件（不依赖 shell 的 which，跨平台一致）。 */
-function findExecutable(names: string[], env: Record<string, string>): string | null {
+/** 在 PATH 中查找可执行文件（不依赖 shell 的 which，跨平台一致），按优先级返回全部候选。 */
+function findExecutables(names: string[], env: Record<string, string>): string[] {
   const pathValue = env.PATH ?? env.Path ?? ''
-  if (!pathValue) return null
+  if (!pathValue) return []
   const exts =
     process.platform === 'win32'
       ? (env.PATHEXT ?? '.EXE;.CMD;.BAT;.COM').split(';').filter(Boolean)
       : ['']
   const dirs = pathValue.split(delimiter).filter(Boolean).slice(0, MAX_PATH_DIRS)
+  const out: string[] = []
+  const seen = new Set<string>()
+  const push = (candidate: string): void => {
+    if (!candidate) return
+    const key = process.platform === 'win32' ? candidate.toLowerCase() : candidate
+    if (seen.has(key)) return
+    seen.add(key)
+    out.push(candidate)
+  }
   for (const name of names) {
     for (const dir of dirs) {
       for (const ext of exts) {
@@ -105,7 +122,7 @@ function findExecutable(names: string[], env: Record<string, string>): string | 
           if (!candidate) continue
           try {
             accessSync(candidate, constants.X_OK)
-            return candidate
+            push(candidate)
           } catch {
             // 继续找下一个
           }
@@ -113,7 +130,7 @@ function findExecutable(names: string[], env: Record<string, string>): string | 
       }
     }
   }
-  return null
+  return out
 }
 
 /** 执行 `<bin> --version` 并解析版本号；失败返回 null。 */
