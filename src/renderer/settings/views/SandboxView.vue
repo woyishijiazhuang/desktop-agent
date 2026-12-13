@@ -152,8 +152,10 @@ async function installWindowsSandbox(): Promise<void> {
   installingWindows.value = true
   try {
     const r = await mainClient.agent.provisionWindowsSandbox()
-    if (r.ok) {
-      message.success(r.message ? `沙箱组件安装成功：${r.message}` : '沙箱组件安装成功')
+    if (r.cancelled) {
+      message.warning(r.error ?? '已取消管理员授权，沙箱组件未安装')
+    } else if (r.ok) {
+      message.success(r.message ?? '沙箱组件安装成功，已通过验证')
     } else {
       message.error(r.error ?? '安装失败，请重试或查看日志')
     }
