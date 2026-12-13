@@ -294,7 +294,7 @@ export function createBashTools(sessionId: string): AgentTool[] {
   const shellNote =
     shellKind === 'bash'
       ? '当前 shell 为 bash'
-      : '当前 shell 为 PowerShell（Windows 未检测到 bash）：不要用 && 链、ls -la 等 bash 专有语法，用 ; 分隔命令、Get-ChildItem 等价替代'
+      : '当前 shell 为 PowerShell（Windows 未检测到可用的 Git Bash）：不要用 && 链、ls -la 等 bash 专有语法，用 ; 分隔命令、Get-ChildItem 等价替代'
   const bashTool: AgentTool<typeof bashParams, BashDetails> = {
     name: 'bash',
     label: '执行命令',

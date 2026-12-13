@@ -44,6 +44,7 @@ export function killProcessTree(pid: number): void {
     try {
       spawn('taskkill', ['/F', '/T', '/PID', String(pid)], {
         stdio: 'ignore',
+        windowsHide: true,
         detached: true
       }).unref()
     } catch {

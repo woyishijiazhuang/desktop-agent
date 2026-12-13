@@ -695,10 +695,10 @@ function onKeydown(e: KeyboardEvent): void {
           class="composer__tool"
           :title="
             imageDisabled
-              ? '当前模型不支持图片；切换到多模态模型后可添加附件'
+              ? '当前模型不支持图片：文档 / 文本仍可添加，图片请切换到多模态模型'
               : '添加文件或图片（可多选，也可拖拽/粘贴）'
           "
-          :disabled="isBusy || imageDisabled"
+          :disabled="isBusy"
           @click="fileInputRef?.click()"
         >
           <template #icon>

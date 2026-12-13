@@ -319,16 +319,24 @@ export async function getSandboxPlatformStatus(): Promise<SandboxPlatformStatus>
       // WFP 枚举受管理员门控：非提权时 wfp.state 为 cannot-read，需用 verifyWindowsWfpEgress 行为验证。
       const user = st?.user
       const wfp = st?.wfp
-      if (user?.provisioned && wfp?.state === 'installed') {
+      if (!user?.provisioned) {
+        error = '未检测到 srt-sandbox 沙箱账户：尚未完成沙箱组件安装，或安装时取消了管理员授权。'
+      } else if (wfp?.state === 'installed') {
         provisioned = true
-      } else if (user?.provisioned && wfp?.state === 'cannot-read') {
-        // 非提权无法枚举 BFE，退而做行为验证（spawn srt-win runner 测试出站是否被 WFP 拦截）
+      } else if (wfp?.state === 'cannot-read') {
+        // per-user 安装目录（%LOCALAPPDATA%）默认只有当前用户可读，沙箱账户无法执行
+        // srt-win.exe 时会报 CreateProcessWithLogonW 0x80070005（上游 issue #396）。
+        // 先补 ACL，再做行为验证（spawn srt-win runner 测试出站是否被 WFP 拦截）。
+        ensureSrtWinAcl()
         try {
           await verifyWindowsWfpEgress({ srtWin: getSrtWinSpawn() })
           provisioned = true
-        } catch {
-          provisioned = false
+        } catch (err) {
+          error = sandboxVerifyErrorText(err)
         }
+      } else {
+        error =
+          '沙箱账户已创建，但 WFP 网络过滤规则未安装（wfp.state=absent）。请重新安装沙箱组件。'
       }
     } catch (err) {
       error = err instanceof Error ? err.message : String(err)
@@ -348,6 +356,8 @@ export async function getSandboxPlatformStatus(): Promise<SandboxPlatformStatus>
 /** 触发 Windows 沙箱供给（创建 srt-sandbox 账户 + 安装 WFP 规则，弹一次 UAC）。 */
 export async function provisionWindowsSandbox(): Promise<{
   ok: boolean
+  /** 用户在 UAC 弹窗点了取消（不是错误，也不是安装成功）。 */
+  cancelled?: boolean
   message?: string
   error?: string
 }> {
@@ -356,9 +366,31 @@ export async function provisionWindowsSandbox(): Promise<{
   }
   try {
     const result = await installWindowsSandboxAsync({ srtWin: getSrtWinSpawn() })
+    // 取消 UAC 不会抛错（上游约定 cancelled 是用户选择）：先看现有安装是否已经可用
+    if (result.cancelled) {
+      const status = await getSandboxPlatformStatus()
+      if (status.usable) {
+        return { ok: true, message: '已取消本次授权；检测到现有沙箱组件可用。' }
+      }
+      return {
+        ok: false,
+        cancelled: true,
+        error: '已取消管理员授权（UAC），沙箱组件未安装。需要时请重新点击安装。'
+      }
+    }
+    // 安装完成后补 helper 的 ACL，再以「行为验证」确认真的可用 —— 不能只看
+    // installWindowsSandboxAsync 没抛错：它会返回非提权视角的 wfp.state=cannot-read，
+    // 只看 JSON 会把「账户建了但栅栏起不来」误报成成功。
+    ensureSrtWinAcl()
+    const status = await getSandboxPlatformStatus()
+    if (status.usable) {
+      return { ok: true, message: '沙箱账户与 WFP 网络过滤已就绪，可开启沙箱。' }
+    }
     return {
-      ok: true,
-      message: typeof result === 'string' ? result : JSON.stringify(result)
+      ok: false,
+      error:
+        status.windows?.error ??
+        '沙箱组件未就绪：状态检测未通过，请重试；若仍失败请查看设置页的检测详情或日志。'
     }
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err)
@@ -414,6 +446,50 @@ function packagedSrtWinPath(): string | undefined {
   if (process.platform !== 'win32' || !process.resourcesPath) return undefined
   const p = join(process.resourcesPath, 'srt-win', process.arch, 'srt-win.exe')
   return existsSync(p) ? p : undefined
+}
+
+/** srt-win.exe 的 ACL 是否已确保沙箱组可读（成功一次后缓存，避免每次探测都跑 icacls）。 */
+let srtWinAclEnsured = false
+
+/**
+ * 给 `sandbox-runtime-users` 组补 srt-win.exe 的读/执行权限。
+ *
+ * 背景（上游 issue #396）：per-user 安装目录（`%LOCALAPPDATA%\Programs\...`）默认只给
+ * 当前用户权限，`srt-sandbox` 账户无权执行打包携带的 srt-win.exe；`wfp verify` /
+ * `srt-win exec` 启动 runner 时就会报 `CreateProcessWithLogonW: 0x80070005`，看起来像
+ * Secondary Logon 服务故障，实际是文件 ACL。Program Files 安装默认给 Users 读执行权限，
+ * 通常不需要这一步；这里统一 best-effort 修复，失败只记 debug（错误会由验证路径带出）。
+ *
+ * 该组由 `srt-win install` 创建；未安装时 icacls 会失败，不缓存失败以便安装后重试。
+ */
+function ensureSrtWinAcl(): void {
+  if (srtWinAclEnsured || process.platform !== 'win32') return
+  const exe = resolveSrtWinExe()
+  if (!exe) return
+  const r = spawnSync('icacls', [exe, '/grant', 'sandbox-runtime-users:(RX)'], {
+    windowsHide: true,
+    encoding: 'utf8'
+  })
+  if (r.status === 0) {
+    srtWinAclEnsured = true
+    return
+  }
+  log.debug('授予 sandbox-runtime-users 组 srt-win 读执行权限失败（可能尚未安装）', {
+    exe,
+    status: r.status,
+    stderr: (r.stderr ?? '').slice(-300)
+  })
+}
+
+/** 把沙箱行为验证失败转成可操作的提示（区分最常见的 ACL 0x80070005）。 */
+function sandboxVerifyErrorText(err: unknown): string {
+  const msg = err instanceof Error ? err.message : String(err)
+  const exe = resolveSrtWinExe()
+  const aclHint = /0x80070005|access is denied|拒绝访问/i.test(msg)
+    ? `常见原因是 srt-win.exe 对 sandbox-runtime-users 组缺少读/执行权限。` +
+      (exe ? `可在管理员 PowerShell 执行：icacls "${exe}" /grant "sandbox-runtime-users:(RX)"` : '')
+    : ''
+  return `沙箱账户已创建，但 WFP 出站围栏验证失败：${msg}${aclHint ? `。${aclHint}` : ''}`
 }
 
 /**
@@ -501,6 +577,9 @@ async function ensureSandboxManager(settings: SandboxSettings): Promise<void> {
     }
     initPromise = (async () => {
       try {
+        // Windows per-user 安装：先确保沙箱账户能执行打包携带的 srt-win.exe，
+        // 否则 initialize() 的行为验证会以 0x80070005 失败（见 ensureSrtWinAcl）。
+        if (process.platform === 'win32') ensureSrtWinAcl()
         // 第三个参数 enableLogMonitor 默认 false：不开则 sandboxViolationStore 恒为空，
         // 越界路径归因（getSandboxDeniedWritePaths）与 annotateStderr 全部失效，
         // bash 侧「被动检测 → 提权重跑」就永远不会触发。故必须显式开启。
@@ -509,6 +588,14 @@ async function ensureSandboxManager(settings: SandboxSettings): Promise<void> {
         managerInitialized = true
         activeAllowlistKey = allowlistKey
         log.info('沙箱已初始化', { allowlistCount: settings.networkAllowlist.length })
+      } catch (err) {
+        if (process.platform === 'win32') {
+          const msg = err instanceof Error ? err.message : String(err)
+          if (/wfp|egress|0x80070005|access is denied|拒绝访问/i.test(msg)) {
+            throw new Error(sandboxVerifyErrorText(err))
+          }
+        }
+        throw err
       } finally {
         initPromise = null
       }

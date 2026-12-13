@@ -60,13 +60,20 @@ describe('preview-allowlist', () => {
     expect(isPreviewAllowed(file)).toBe(false)
   })
 
-  it('授权目录内指向外部的符号链接不能逃逸', () => {
+  it('授权目录内指向外部的符号链接不能逃逸', (ctx) => {
     const root = tempDir()
     const outside = tempDir('outside-')
     const secret = join(outside, 'secret.txt')
     writeFileSync(secret, 'top secret')
     const link = join(root, 'link.txt')
-    symlinkSync(secret, link)
+    try {
+      symlinkSync(secret, link)
+    } catch (err) {
+      // Windows 默认需要开发者模式 / 管理员权限才能创建符号链接；
+      // 这项能力缺失时跳过（逻辑本身仍由 realpath 校验兜底）。
+      if ((err as NodeJS.ErrnoException).code === 'EPERM') return ctx.skip()
+      throw err
+    }
     allowPreviewDir(root)
     // realpath 后指向外部 → 拒绝
     expect(isPreviewAllowed(link)).toBe(false)
