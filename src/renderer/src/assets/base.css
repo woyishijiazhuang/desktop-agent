@@ -35,14 +35,54 @@
   /* 代码 */
   --code-bg: #f6f6f7;
   --code-border: #e4e4e7;
+  /* 字体族：Inter 负责拉丁，中文显式回退系统字体，避免各平台混排差异 */
+  --font-sans:
+    Inter, -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei',
+    'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, 'Fira Sans', 'Droid Sans', 'Helvetica Neue',
+    sans-serif;
   /* 等宽字体：路径、代码、快捷键等需要对齐的文本统一引用（避免各组件各写一串 fallback） */
   --font-mono: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
+
+  /* 字阶：UI 以 13px 为基准，11/12 为辅助信息 */
+  --text-2xs: 10px;
+  --text-xs: 11px;
+  --text-sm: 12px;
+  --text-md: 13px;
+  --text-lg: 14px;
+  --text-xl: 16px;
+  --text-2xl: 20px;
+  --text-3xl: 24px;
+
+  /* 间距：4px 基准 */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
 
   /* 阴影 / 圆角 */
   --shadow-sm: 0 1px 2px rgba(24, 24, 27, 0.06);
   --shadow-md: 0 4px 12px rgba(24, 24, 27, 0.08);
+  --shadow-lg: 0 12px 32px rgba(24, 24, 27, 0.12);
+  --radius-xs: 4px;
+  --radius-sm: 6px;
   --radius: 8px;
+  --radius-md: 10px;
   --radius-lg: 12px;
+  --radius-xl: 16px;
+  --radius-full: 999px;
+
+  /* 动效：统一时长与缓动，避免各组件 0.1/0.12/0.15/0.3 混用 */
+  --dur-fast: 120ms;
+  --dur: 180ms;
+  --dur-slow: 240ms;
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+
+  /* 焦点环：键盘可见焦点，自绘交互元素统一引用 */
+  --focus-ring: 0 0 0 3px color-mix(in srgb, var(--primary) 20%, transparent);
 
   /* 消息行 / 头像 / 悬停 */
   --user-msg-bg: var(--bg-mute);
@@ -126,24 +166,27 @@ ul {
   list-style: none;
 }
 
+::selection {
+  background: color-mix(in srgb, var(--primary) 24%, transparent);
+  color: var(--text-1);
+}
+
+/*
+ * 自绘交互元素的键盘焦点环。
+ * 用 :where 保持零优先级，不覆盖 Naive UI 组件自带的 focus 样式；
+ * 只有未自定义焦点的 button / a / role=button 才会命中。
+ */
+:where(button, a, [role='button'], [tabindex]:not([tabindex='-1'])):focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--primary) 60%, transparent);
+  outline-offset: 2px;
+}
+
 body {
   min-height: 100vh;
   color: var(--color-text);
   background: var(--color-background);
   line-height: 1.6;
-  font-family:
-    Inter,
-    -apple-system,
-    BlinkMacSystemFont,
-    'Segoe UI',
-    Roboto,
-    Oxygen,
-    Ubuntu,
-    Cantarell,
-    'Fira Sans',
-    'Droid Sans',
-    'Helvetica Neue',
-    sans-serif;
+  font-family: var(--font-sans);
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;

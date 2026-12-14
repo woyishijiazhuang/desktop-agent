@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import { NIcon, useMessage } from 'naive-ui'
-import { Sparkles, RefreshOutline } from '@vicons/ionicons5'
+import { RefreshOutline } from '@vicons/ionicons5'
+import logoUrl from '@renderer/assets/sparkle.svg'
 import { mainClient } from '@renderer/utils/main-client'
 
 const props = defineProps<{
@@ -65,8 +66,8 @@ onMounted(async () => {
       <span class="welcome__thinking-text">思考中…</span>
     </div>
     <template v-else>
-      <div class="welcome__icon">
-        <NIcon :size="28"><Sparkles /></NIcon>
+      <div class="welcome__logo-wrap">
+        <img class="welcome__logo" :src="logoUrl" alt="" />
       </div>
       <h2 class="welcome__title">有什么可以帮你的？</h2>
       <p class="welcome__desc">选择一个话题开始，或直接在下方输入你的问题。</p>
@@ -108,54 +109,61 @@ onMounted(async () => {
   justify-content: center;
   text-align: center;
   padding: 48px 24px;
-  gap: 10px;
+  gap: 12px;
 }
-.welcome__icon {
-  width: 56px;
-  height: 56px;
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--primary-soft);
-  color: var(--primary-pressed);
-  margin-bottom: 6px;
+.welcome__logo-wrap {
+  width: 64px;
+  height: 64px;
+  border-radius: var(--radius-xl);
+  box-shadow: 0 10px 28px color-mix(in srgb, var(--primary) 22%, transparent);
+  margin-bottom: 8px;
+  overflow: hidden;
+}
+.welcome__logo {
+  display: block;
+  width: 100%;
+  height: 100%;
 }
 .welcome__title {
   margin: 0;
-  font-size: 22px;
+  font-size: var(--text-3xl);
   font-weight: 600;
+  letter-spacing: -0.01em;
   color: var(--text-1);
 }
 .welcome__desc {
-  margin: 0 0 12px;
-  font-size: 13px;
+  margin: 0 0 16px;
+  font-size: var(--text-md);
+  line-height: 1.7;
   color: var(--text-3);
 }
 .welcome__chips {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
   width: 100%;
-  max-width: 420px;
+  max-width: 440px;
 }
 .welcome__chip {
-  padding: 11px 16px;
+  padding: 12px 18px;
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   background: var(--bg);
   color: var(--text-2);
-  font-size: 13px;
+  font-size: var(--text-md);
+  line-height: 1.5;
   text-align: left;
   cursor: pointer;
   transition:
-    background 0.12s ease,
-    border-color 0.12s ease,
-    color 0.12s ease;
+    background var(--dur-fast) var(--ease-standard),
+    border-color var(--dur-fast) var(--ease-standard),
+    box-shadow var(--dur-fast) var(--ease-standard),
+    color var(--dur-fast) var(--ease-standard);
 }
 .welcome__chip:hover {
   background: var(--hover-bg);
-  border-color: var(--primary);
+  border-color: color-mix(in srgb, var(--primary) 55%, var(--border));
+  box-shadow: var(--shadow-sm);
   color: var(--text-1);
 }
 

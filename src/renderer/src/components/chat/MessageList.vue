@@ -1157,8 +1157,8 @@ watch(
   left: 0;
   right: 0;
   bottom: 0;
-  height: 18px;
-  background: linear-gradient(to top, var(--bg) 30%, transparent);
+  height: 56px;
+  background: linear-gradient(to top, var(--bg) 42%, transparent);
   pointer-events: none;
   z-index: 2;
 }
@@ -1182,13 +1182,13 @@ watch(
   gap: 0;
   /* 左右 16px 对称内边距：NScrollbar 的滚动条轨道是绝对定位悬浮叠加（不占布局），
    * 右侧留白保证轨道不会压住右对齐的用户头像；左留白保持对称 */
-  padding: 24px 16px;
+  padding: 28px 24px;
 }
 /* 有提问导航时，右侧多留一条槽位：刻度列贴边站，但不压字。
  * 只能靠内边距让位——刻度列 18px 宽，右对齐的用户气泡又正好顶在内容右边缘，
  * 靠给浮层设负 right 是躲不开的（那会跨到滚动条外侧、还压住最后几个字）。 */
 .message-list__content--outline {
-  padding-right: 44px;
+  padding-right: 52px;
 }
 /* 简约模式的工作条：底部留白由 ActivityGroup 的 .activity--with-actions 统一管理
  * （为悬停操作条预留，与 .row 的 padding-bottom 同义） */
@@ -1229,6 +1229,19 @@ watch(
     background 0.15s ease,
     color 0.15s ease,
     border-color 0.15s ease;
+}
+/* 宽主区：把「回到最新」移到正文列右侧的留白带，避免压住最后一行文字。
+ * 窄主区没有留白带，保持底部居中（配合 56px 渐隐）。 */
+@container chat-main (min-width: 900px) {
+  .message-list__to-bottom {
+    left: auto;
+    right: 24px;
+    transform: none;
+  }
+  .to-bottom-enter-from,
+  .to-bottom-leave-to {
+    transform: translate(0, 6px);
+  }
 }
 /* 有新回复时用主色描边，和纯「回到底部」区分开 */
 .message-list__to-bottom.is-counted {

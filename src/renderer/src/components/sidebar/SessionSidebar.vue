@@ -539,7 +539,7 @@ function isSessionWaiting(id: string): boolean {
           <NIcon :size="14" class="sidebar__search-icon"><SearchOutline /></NIcon>
         </template>
       </NInput>
-      <NButton class="sidebar__new" tertiary size="small" @click="onNew">
+      <NButton class="sidebar__new" type="primary" secondary size="small" @click="onNew">
         <template #icon>
           <NIcon><AddOutline /></NIcon>
         </template>
@@ -547,7 +547,7 @@ function isSessionWaiting(id: string): boolean {
       </NButton>
     </div>
 
-    <NScrollbar class="sidebar__list" :content-style="{ padding: '4px 6px 8px' }">
+    <NScrollbar class="sidebar__list" :content-style="{ padding: '4px 8px 10px' }">
       <!-- 搜索模式：消息全文命中 -->
       <div v-if="isSearching && messageHits.length > 0" class="sidebar__group">
         <div class="sidebar__group-label">消息</div>
@@ -689,16 +689,20 @@ function isSessionWaiting(id: string): boolean {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 9px 10px;
-  margin: 8px 8px 2px;
+  padding: 10px 12px;
+  margin: 8px 10px 4px;
   border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border-radius: var(--radius-md);
   background: var(--bg);
+  box-shadow: var(--shadow-sm);
   cursor: pointer;
-  transition: background 0.12s ease;
+  transition:
+    background var(--dur-fast) var(--ease-standard),
+    border-color var(--dur-fast) var(--ease-standard);
 }
 .sidebar__workspace:hover {
   background: var(--hover-bg);
+  border-color: color-mix(in srgb, var(--primary) 22%, var(--border));
 }
 .sidebar__workspace-icon {
   color: var(--primary);
@@ -712,7 +716,7 @@ function isSessionWaiting(id: string): boolean {
   gap: 1px;
 }
 .sidebar__workspace-name {
-  font-size: 12px;
+  font-size: var(--text-md);
   font-weight: 600;
   color: var(--text-1);
   overflow: hidden;
@@ -720,7 +724,7 @@ function isSessionWaiting(id: string): boolean {
   white-space: nowrap;
 }
 .sidebar__workspace-path {
-  font-size: 10px;
+  font-size: var(--text-xs);
   color: var(--text-3);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -732,15 +736,16 @@ function isSessionWaiting(id: string): boolean {
   flex-shrink: 0;
 }
 .sidebar__top {
-  padding: 6px 10px;
+  padding: 8px 12px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
 }
 .sidebar__new {
   width: 100%;
   justify-content: flex-start;
   font-weight: 600;
+  --n-height: 34px;
 }
 .sidebar__search-icon {
   color: var(--text-3);
@@ -750,18 +755,18 @@ function isSessionWaiting(id: string): boolean {
   min-height: 0;
 }
 .sidebar__group-label {
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 600;
   color: var(--text-3);
-  padding: 10px 10px 4px;
-  letter-spacing: 0.02em;
+  padding: 12px 12px 6px;
+  letter-spacing: 0.04em;
 }
 /* 可折叠分组头：chevron + 名称，点击切换展开/收起 */
 .sidebar__group-label--toggle {
   display: flex;
   align-items: center;
   gap: 5px;
-  padding: 8px 10px 4px;
+  padding: 10px 12px 4px;
   cursor: pointer;
   user-select: none;
 }
@@ -792,7 +797,7 @@ function isSessionWaiting(id: string): boolean {
   align-items: center;
   justify-content: space-between;
   gap: 6px;
-  padding: 6px 8px 6px 10px;
+  padding: 8px 10px;
   border-top: 1px solid var(--border);
   /* 底栏是固定操作区：窗口极矮时不能被会话列表挤没（父级 overflow:hidden 会直接切掉按钮） */
   flex-shrink: 0;
@@ -806,7 +811,7 @@ function isSessionWaiting(id: string): boolean {
   flex-shrink: 0;
 }
 .sidebar__foot-btn {
-  --n-size: 28px;
+  --n-size: 30px;
 }
 
 /* ===== 消息搜索结果项 ===== */

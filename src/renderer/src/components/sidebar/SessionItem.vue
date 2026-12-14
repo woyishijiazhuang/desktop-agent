@@ -150,12 +150,12 @@ function formatTime(): string {
 .session-item {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 9px 10px;
+  gap: 9px;
+  padding: 10px 12px;
   border-radius: var(--radius);
   cursor: pointer;
   position: relative;
-  transition: background 0.1s ease;
+  transition: background var(--dur-fast) var(--ease-standard);
 }
 .session-item:hover {
   background: var(--hover-bg);
@@ -252,9 +252,9 @@ function formatTime(): string {
   }
 }
 .session-item__time {
-  font-size: 11px;
+  font-size: var(--text-xs);
   color: var(--text-3);
-  margin-top: 2px;
+  margin-top: 3px;
 }
 /* 置顶小图标 */
 .session-item__pin {
