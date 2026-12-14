@@ -218,8 +218,8 @@ const text = computed({
   set: (v: string) => (chatStore.composerText = v)
 })
 
-/** 输入框高度：3 行起、最多 12 行，超出后框内滚动（自己算，不用 naive 的 autosize）。 */
-const { sync: syncInputHeight } = useTextareaAutoSize(composerEl, { minRows: 3, maxRows: 12 })
+/** 输入框高度：2 行起、最多 12 行，超出后框内滚动（自己算，不用 naive 的 autosize）。 */
+const { sync: syncInputHeight } = useTextareaAutoSize(composerEl, { minRows: 2, maxRows: 12 })
 // 程序改动（发送后清空、插入引用、语音写入）不触发 input 事件，补算一次高度
 watch(text, () => syncInputHeight(), { flush: 'post' })
 
@@ -663,7 +663,7 @@ function onKeydown(e: KeyboardEvent): void {
       v-model:value="text"
       class="composer__input"
       type="textarea"
-      :rows="3"
+      :rows="2"
       :bordered="false"
       :resizable="false"
       :placeholder="
@@ -917,7 +917,8 @@ function onKeydown(e: KeyboardEvent): void {
 .composer {
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
-  background: var(--bg);
+  /* 独立表面：浅色下比页面白更柔，深色下比画布亮一档 */
+  background: var(--bg-soft);
   box-shadow: var(--shadow-sm);
   padding: 8px 10px 6px;
   transition:

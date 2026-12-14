@@ -206,11 +206,11 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
             </template>
             在文件夹中显示
           </NTooltip>
-          <NButton quaternary size="small" @click="onOpenExternal">
+          <NButton quaternary size="small" title="用系统程序打开" @click="onOpenExternal">
             <template #icon
               ><NIcon><OpenOutline /></NIcon
             ></template>
-            用系统程序打开
+            <span class="preview__open-label">用系统程序打开</span>
           </NButton>
           <NTooltip>
             <template #trigger>
@@ -284,6 +284,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
   flex-direction: column;
   flex: 0 0 auto;
   width: var(--preview-width, 560px);
+  container-type: inline-size;
   min-width: 0;
   height: 100%;
   min-height: 0;
@@ -323,7 +324,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 10px 12px;
+  padding: 8px 12px;
   border-bottom: 1px solid var(--border-soft);
   background: var(--bg-soft);
 }
@@ -355,6 +356,12 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
   align-items: center;
   gap: 2px;
   flex-shrink: 0;
+}
+/* 窄面板：长文案收成图标，只留 tooltip，头部不换行 */
+@container (max-width: 460px) {
+  .preview__open-label {
+    display: none;
+  }
 }
 
 .preview__note {
@@ -433,7 +440,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
   padding: 14px 16px;
   overflow: auto;
   font-family: 'SF Mono', 'Fira Code', ui-monospace, monospace;
-  font-size: 12.5px;
+  font-size: 13px;
   line-height: 1.65;
   color: var(--text-1);
   white-space: pre-wrap;

@@ -2,7 +2,8 @@
 import { ipcErrorMessage } from '@renderer/utils/error-message'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useMessage, NButton, NAlert, NIcon } from 'naive-ui'
-import { RefreshOutline, PencilOutline, Sparkles, SettingsOutline } from '@vicons/ionicons5'
+import { RefreshOutline, PencilOutline, SettingsOutline } from '@vicons/ionicons5'
+import logoUrl from '@renderer/assets/sparkle.svg'
 import { LayoutSidebar } from '@vicons/tabler'
 import MessageList from '@renderer/components/chat/MessageList.vue'
 import ChatInput from '@renderer/components/chat/ChatInput.vue'
@@ -224,9 +225,7 @@ function goToSettings(): void {
     <div class="chat-view__main">
       <!-- 未添加任何模型时的引导：不展示聊天区，仅引导去设置添加 -->
       <div v-if="initialized && !modelConfigs.hasModel" class="chat-view__setup">
-        <div class="chat-view__setup-icon">
-          <NIcon :size="30"><Sparkles /></NIcon>
-        </div>
+        <img class="chat-view__setup-logo" :src="logoUrl" alt="" />
         <p class="chat-view__setup-title">需要添加模型</p>
         <p class="chat-view__setup-desc">
           支持预置服务商（DeepSeek / Anthropic / OpenAI / Groq 等）或完全自定义（本地地址 / OpenAI
@@ -368,34 +367,32 @@ function goToSettings(): void {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: 10px;
   text-align: center;
   color: var(--text-2);
   padding: 24px;
 }
-.chat-view__setup-icon {
+.chat-view__setup-logo {
+  display: block;
   width: 64px;
   height: 64px;
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--primary-soft);
-  color: var(--primary-pressed);
-  margin-bottom: 6px;
+  border-radius: var(--radius-xl);
+  box-shadow: 0 10px 28px color-mix(in srgb, var(--primary) 22%, transparent);
+  margin-bottom: 8px;
 }
 .chat-view__setup-title {
   margin: 0;
-  font-size: 18px;
+  font-size: var(--text-2xl);
   font-weight: 600;
+  letter-spacing: -0.01em;
   color: var(--text-1);
 }
 .chat-view__setup-desc {
-  margin: 0 0 8px;
-  font-size: 13px;
-  line-height: 1.6;
+  margin: 0 0 12px;
+  font-size: var(--text-md);
+  line-height: 1.7;
   color: var(--text-3);
-  max-width: 400px;
+  max-width: 420px;
 }
 .chat-view__setup-btn {
   display: inline-flex;
@@ -406,9 +403,9 @@ function goToSettings(): void {
   border-radius: var(--radius);
   background: var(--primary);
   color: #fff;
-  font-size: 14px;
+  font-size: var(--text-md);
   cursor: pointer;
-  transition: background 0.1s ease;
+  transition: background var(--dur-fast) var(--ease-standard);
 }
 .chat-view__setup-btn:hover {
   background: var(--primary-hover);
