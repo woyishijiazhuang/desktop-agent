@@ -825,6 +825,20 @@ provide(chatMessageContextKey, messageId)
 .row__markdown {
   min-width: 0;
 }
+/*
+ * Markdown 首/尾块自带 24px 段距，会叠到行底 28px 留白上：
+ * 工具/工作条 → 回答变成 ~54px，而用户 → 工具只有 ~30px。
+ * 只消掉消息边界处的外边距，段与段之间仍保留 24px。
+ * 结构：.row__content > .markstream-vue > .node-slot > .node-content > p
+ */
+.row--assistant
+  :deep(.row__content > .markstream-vue > .node-slot:first-child .node-content > :first-child) {
+  margin-top: 0;
+}
+.row--assistant
+  :deep(.row__content > .markstream-vue > .node-slot:last-child .node-content > :last-child) {
+  margin-bottom: 0;
+}
 
 /* 失败标记行（重启后恢复重试入口的占位）：错误色弱底 + 图标 + 文案 */
 .row__failed-marker {

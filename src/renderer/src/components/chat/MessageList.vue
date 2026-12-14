@@ -1190,6 +1190,15 @@ watch(
 .message-list__content--outline {
   padding-right: 52px;
 }
+/* 轮次层级：轮内（工具→回答）保持 28px，轮间（用户↔助手）加 8px 到 36px，
+ * 避免此前「agent 内部比 agent↔user 还大」的反转。 */
+.message-list__content :deep(.row--user) {
+  margin-top: 8px;
+}
+.message-list__content :deep(.row--user + .row--assistant),
+.message-list__content :deep(.row--user + .message-list__turn) {
+  margin-top: 8px;
+}
 /* 简约模式的工作条：底部留白由 ActivityGroup 的 .activity--with-actions 统一管理
  * （为悬停操作条预留，与 .row 的 padding-bottom 同义） */
 
