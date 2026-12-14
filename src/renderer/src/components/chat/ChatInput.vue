@@ -916,19 +916,21 @@ function onKeydown(e: KeyboardEvent): void {
 <style scoped>
 .composer {
   border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  /* 独立表面：浅色下比页面白更柔，深色下比画布亮一档 */
-  background: var(--bg-soft);
+  border-radius: var(--radius-xl);
+  /* 和主流对话产品一致：白底/画布同色 + 中性描边，不铺灰底 */
+  background: var(--bg);
   box-shadow: var(--shadow-sm);
   padding: 8px 10px 6px;
   transition:
-    border-color 0.15s ease,
-    box-shadow 0.15s ease;
+    border-color var(--dur) var(--ease-standard),
+    box-shadow var(--dur) var(--ease-standard);
+}
+/* 悬停/聚焦只加深中性边框，不出现主题色描边或彩色光环 */
+.composer:hover:not(:focus-within) {
+  border-color: color-mix(in srgb, var(--text-3) 34%, var(--border));
 }
 .composer:focus-within {
-  /* 聚焦：边框轻微染色 + 低强度焦点环（仅 12%，不抢内容） */
-  border-color: color-mix(in srgb, var(--primary) 50%, var(--border));
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 12%, transparent);
+  border-color: color-mix(in srgb, var(--text-3) 52%, var(--border));
 }
 .composer--busy {
   border-color: var(--border);
