@@ -917,28 +917,17 @@ function onKeydown(e: KeyboardEvent): void {
 .composer {
   border: 1px solid var(--border);
   border-radius: var(--radius-xl);
-  /* 和主流对话产品一致：白底/画布同色 + 中性描边，不铺灰底 */
+  /* 和主流对话产品一致：白底/画布同色 + 中性描边，不铺灰底；边缘不随悬停/聚焦变化 */
   background: var(--bg);
   box-shadow: var(--shadow-sm);
   padding: 8px 10px 6px;
-  transition:
-    border-color var(--dur) var(--ease-standard),
-    box-shadow var(--dur) var(--ease-standard);
-}
-/* 悬停/聚焦只加深中性边框，不出现主题色描边或彩色光环 */
-.composer:hover:not(:focus-within) {
-  border-color: color-mix(in srgb, var(--text-3) 34%, var(--border));
-}
-.composer:focus-within {
-  border-color: color-mix(in srgb, var(--text-3) 52%, var(--border));
 }
 .composer--busy {
   border-color: var(--border);
 }
 .composer--dragover {
-  border-color: var(--primary);
-  box-shadow: 0 0 0 2px var(--primary-soft);
-  background: var(--primary-soft);
+  /* 拖拽反馈只染表面，不动描边 */
+  background: color-mix(in srgb, var(--primary) 7%, var(--bg));
 }
 /* 附件预览条（内容：紧贴输入框上方） */
 .composer__attachments {
