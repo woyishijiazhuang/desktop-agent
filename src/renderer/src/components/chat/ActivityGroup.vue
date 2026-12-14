@@ -397,7 +397,11 @@ watch(
 }
 /* 需要悬停操作条时，为它预留出底部空间（与 .row 的 padding-bottom 同义） */
 .activity--with-actions {
-  padding-bottom: 28px;
+  /* 简约模式：过程条与最终回答更近（6 + margin 2 = 8px）；操作条交给最终回答 */
+  padding-bottom: 6px;
+}
+.activity--with-actions :deep(.msg-actions) {
+  display: none;
 }
 .activity:hover :deep(.msg-actions) {
   opacity: 1;

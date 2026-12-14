@@ -250,6 +250,11 @@ const assistantText = computed(() =>
   extractMessageText((props.message as { content: unknown }).content)
 )
 
+/** 过程行：assistant 但没有正文（只有工具卡/思考），不属于最终回答。 */
+const isProcessOnly = computed(
+  () => !isUser.value && !isToolResult.value && !assistantText.value.trim()
+)
+
 /**
  * 失败标记行：assistant + 空内容 + finishReason='error'。
  * main 侧在「本轮真实失败且未落库任何 assistant 内容」时补一条占位行，
@@ -589,7 +594,10 @@ provide(chatMessageContextKey, messageId)
   <div
     v-else
     class="row"
-    :class="[isUser ? 'row--user' : 'row--assistant', { 'row--latest': isLastMessage }]"
+    :class="[
+      isUser ? 'row--user' : 'row--assistant',
+      { 'row--latest': isLastMessage, 'row--process': isProcessOnly }
+    ]"
     :data-mid="messageId"
   >
     <div class="row__body">
@@ -919,6 +927,14 @@ provide(chatMessageContextKey, messageId)
 }
 .row--latest.row--assistant:hover :deep(.msg-actions) {
   opacity: 1;
+}
+/* 过程行（仅工具/思考）：不需要悬停操作条，底部留白压到 12px，
+ * 让 agent 内部步骤紧贴最终回答。复制入口在工具卡自身头部。 */
+.row--process {
+  padding-bottom: 12px;
+}
+.row--process :deep(.msg-actions) {
+  display: none;
 }
 
 /* ===== toolResult 卡片（结构与工具调用卡片一致） ===== */
