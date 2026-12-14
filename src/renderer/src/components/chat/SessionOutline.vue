@@ -406,11 +406,27 @@ onBeforeUnmount(() => {
   justify-content: center;
 }
 .outline__strip-rail {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
   height: min(26vh, 176px);
   max-height: 100%;
+}
+/* 刻度列底轨：把散落的短横连成一条时间线，明确「这是会话进度」 */
+.outline__strip-rail::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 2px;
+  bottom: 2px;
+  width: 1px;
+  transform: translateX(-50%);
+  background: color-mix(in srgb, var(--text-3) 24%, transparent);
+}
+.outline__tick {
+  position: relative;
+  z-index: 1;
 }
 .outline__tick {
   width: 8px;

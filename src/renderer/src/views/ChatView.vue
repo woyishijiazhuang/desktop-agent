@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ipcErrorMessage } from '@renderer/utils/error-message'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-import { useMessage, NButton, NAlert, NIcon } from 'naive-ui'
+import { useMessage, NButton, NAlert, NIcon, NSpin } from 'naive-ui'
 import { RefreshOutline, PencilOutline, SettingsOutline } from '@vicons/ionicons5'
 import logoUrl from '@renderer/assets/sparkle.svg'
 import { LayoutSidebar } from '@vicons/tabler'
@@ -290,7 +290,10 @@ function goToSettings(): void {
       </template>
 
       <!-- 首屏加载占位 -->
-      <div v-else class="chat-view__loading">加载中…</div>
+      <div v-else class="chat-view__loading">
+        <NSpin size="small" />
+        <span>加载中…</span>
+      </div>
     </div>
 
     <!-- 右侧文件预览抽屉（点击消息里的 file:// 链接打开） -->
@@ -415,7 +418,8 @@ function goToSettings(): void {
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 13px;
+  gap: 8px;
+  font-size: var(--text-md);
   color: var(--text-3);
 }
 .chat-view__failure {

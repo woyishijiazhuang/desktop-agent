@@ -397,7 +397,7 @@ watch(
 }
 /* 需要悬停操作条时，为它预留出底部空间（与 .row 的 padding-bottom 同义） */
 .activity--with-actions {
-  padding-bottom: 26px;
+  padding-bottom: 28px;
 }
 .activity:hover :deep(.msg-actions) {
   opacity: 1;

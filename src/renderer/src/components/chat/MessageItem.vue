@@ -769,7 +769,7 @@ provide(chatMessageContextKey, messageId)
   position: relative;
   /* 为悬停操作条预留空间，同时统一消息间距；操作条绝对定位于此区域内，
      仍在 .row 的 hover 盒子内，避免鼠标移到操作条时丢失 hover。 */
-  padding-bottom: 26px;
+  padding-bottom: 28px;
   max-width: 100%;
 }
 /* 用户行：内容翻到右侧 */
@@ -799,7 +799,7 @@ provide(chatMessageContextKey, messageId)
 }
 /* 消息内多个内容块（思考块 / 工具调用卡 / 文本）相邻时保持间距，避免卡片互相贴合 */
 .row__content > * + * {
-  margin-top: 8px;
+  margin-top: 10px;
 }
 /* user 消息：淡底圆角气泡，宽度贴合文本 */
 .row__content--user {
