@@ -1,5 +1,7 @@
 import { IpcService } from 'electron-ipc-service/renderer'
+import { SETTING_KEYS } from '@shared/setting-keys'
 import { useSettingsStore } from '../store/useSettingsStore'
+import { useThemeStore } from '../store/useThemeStore'
 
 /** 设置变更同步载荷（key 为 settings 表键）。 */
 export interface SettingChangedPayload {
@@ -18,5 +20,9 @@ export class SettingsSyncService extends IpcService {
   /** 设置项变更（广播到所有窗口，含发起方自身；幂等刷新）。 */
   settingChanged(payload: SettingChangedPayload): void {
     useSettingsStore().handleSettingChanged(payload.key, payload.value)
+    // 主题模式是主题 store 的状态（设置页单选绑定它），单独同步一次
+    if (payload.key === SETTING_KEYS.themeMode) {
+      useThemeStore().syncMode(payload.value as 'light' | 'dark' | 'system')
+    }
   }
 }

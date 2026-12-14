@@ -97,12 +97,17 @@ export const useThemeStore = defineStore('theme', () => {
     void setMode(isDark.value ? 'light' : 'dark')
   }
 
+  /** 同步主进程广播的模式（其他窗口切换后刷新本窗口的展示状态，不再回写主进程）。 */
+  function syncMode(next: ThemeMode): void {
+    if (next === 'light' || next === 'dark' || next === 'system') mode.value = next
+  }
+
   // 构造时立即应用一次（首帧正确：主进程在创建窗口前已按设置应用 themeSource）
   apply()
   // 拉取模式与主题色供展示/注入
   void init()
 
-  return { mode, isDark, palette, tokens, tokensFor, applyPalette, setMode, toggle }
+  return { mode, isDark, palette, tokens, tokensFor, applyPalette, setMode, toggle, syncMode }
 })
 
 export type { ThemeMode }

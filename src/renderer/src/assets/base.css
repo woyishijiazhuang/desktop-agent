@@ -205,6 +205,18 @@ body {
   }
 }
 
+/* 减少动效：系统开启后停用非必要动画/过渡（组件内的专项规则可继续覆盖） */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
 /*
  * 全局滚动条归一化（兜底）。
  * 主滚动容器用 Naive UI 的 NScrollbar（overlay、悬停浮现）；此处的原生规则只服务
