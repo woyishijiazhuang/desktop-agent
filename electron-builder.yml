@@ -87,6 +87,8 @@ nsis:
   oneClick: false
   allowToChangeInstallationDirectory: true
 mac:
+  # 应用图标：10 个尺寸的 .icns，16/32 使用加粗星形版（小尺寸不发虚）
+  icon: build/icon.icns
   # 显式指定 ASCII 文件名：默认用 productName（桌面助手）拼 zip 名，而
   # latest-mac.yml 里的 url 与 GitHub 资产名走的是 name（desktop-agent），
   # 两边不一致会让上传阶段因中文路径未转义直接失败（Request path contains

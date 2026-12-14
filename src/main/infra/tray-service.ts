@@ -20,7 +20,7 @@ let tray: Tray | null = null
 /**
  * 托盘图标：单张 @2x 源图，运行时按显示密度派生 @1x 表示
  *（低分屏不按原像素放大、高分屏不发虚），避免为 1x/2x 各存一份文件。
- * macOS 用白色圆角块镂空星模板（系统按菜单栏深浅色自动着色），其余平台用彩色徽章。
+ * macOS 用圆角块镂空星模板（系统按菜单栏深浅色自动着色），其余平台用彩色徽章。
  */
 function trayImage(): Electron.NativeImage {
   const isMac = process.platform === 'darwin'
