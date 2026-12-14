@@ -586,7 +586,12 @@ provide(chatMessageContextKey, messageId)
   </div>
 
   <!-- user / assistant 消息：左右分离（用户右侧气泡 / 助手左侧全宽） -->
-  <div v-else class="row" :class="isUser ? 'row--user' : 'row--assistant'" :data-mid="messageId">
+  <div
+    v-else
+    class="row"
+    :class="[isUser ? 'row--user' : 'row--assistant', { 'row--latest': isLastMessage }]"
+    :data-mid="messageId"
+  >
     <div class="row__body">
       <div
         class="row__content"
@@ -785,8 +790,8 @@ provide(chatMessageContextKey, messageId)
   align-items: flex-end;
 }
 .row__content {
-  font-size: 14px;
-  line-height: 1.6;
+  font-size: var(--text-xl);
+  line-height: 1.65;
   color: var(--text-1);
   word-break: break-word;
   min-width: 0;
@@ -799,9 +804,11 @@ provide(chatMessageContextKey, messageId)
 /* user 消息：淡底圆角气泡，宽度贴合文本 */
 .row__content--user {
   background: var(--user-msg-bg);
-  padding: 10px 14px;
+  padding: 10px 16px;
   border-radius: var(--radius-lg);
   white-space: pre-wrap;
+  /* 用户气泡不铺满整列：桌面端上限 560px（约 70% 阅读列） */
+  max-width: min(560px, 100%);
 }
 /* steer 排队提示：气泡内底部小字（图标 + 等待注入），消息被消费后消失 */
 .row__steer-pending {
@@ -890,6 +897,14 @@ provide(chatMessageContextKey, messageId)
 .row:hover :deep(.msg-actions) {
   opacity: 1;
   pointer-events: auto;
+}
+/* 最新一条助手回复：操作条常驻（略降透明度），不必先 hover 才能发现复制/重新生成 */
+.row--latest.row--assistant :deep(.msg-actions) {
+  opacity: 0.85;
+  pointer-events: auto;
+}
+.row--latest.row--assistant:hover :deep(.msg-actions) {
+  opacity: 1;
 }
 
 /* ===== toolResult 卡片（结构与工具调用卡片一致） ===== */

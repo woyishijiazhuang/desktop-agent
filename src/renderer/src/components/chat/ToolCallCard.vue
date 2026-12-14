@@ -58,6 +58,17 @@ const reason = computed(() => {
   return summarizeToolArgs(props.toolCall.name, props.toolCall.arguments)
 })
 
+/**
+ * 展示用 reason：模型常把工具名写进 reason（如「app_settings · schema」），
+ * 和左侧工具名重复。这里剥掉同名前缀与衔接符，只留真正的一句话。
+ */
+const reasonDisplay = computed(() => {
+  const name = props.toolCall.name
+  let r = reason.value ?? ''
+  if (name && r.toLowerCase().startsWith(name.toLowerCase())) r = r.slice(name.length)
+  return r.replace(/^[\s·:：\-—]+/, '').trim()
+})
+
 /** 参数区是否可展示（剔除 reason 后仍有其它参数）。 */
 const hasArgs = computed(() => {
   const args = props.toolCall.arguments
@@ -369,14 +380,14 @@ function onCopyResult(): void {
           </NIcon>
           <!-- 简约行以「AI 说了什么」为主文案，工具名退为极淡后缀；详细卡片仍以工具名为先 -->
           <template v-if="compact">
-            <span v-if="reason" class="tool-card__reason tool-card__reason--lead">{{
-              reason
+            <span v-if="reasonDisplay" class="tool-card__reason tool-card__reason--lead">{{
+              reasonDisplay
             }}</span>
             <span class="tool-card__name tool-card__name--dim">{{ toolCall.name }}</span>
           </template>
           <template v-else>
             <span class="tool-card__name">{{ toolCall.name }}</span>
-            <span v-if="reason" class="tool-card__reason">{{ reason }}</span>
+            <span v-if="reasonDisplay" class="tool-card__reason">{{ reasonDisplay }}</span>
           </template>
         </span>
       </div>

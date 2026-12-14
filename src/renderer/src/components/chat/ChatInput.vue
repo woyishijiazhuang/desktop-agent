@@ -925,9 +925,9 @@ function onKeydown(e: KeyboardEvent): void {
     box-shadow 0.15s ease;
 }
 .composer:focus-within {
-  /* 聚焦仅轻微染色边框（主色 30% 混入边框色），无外发光光环 */
+  /* 聚焦：边框轻微染色 + 低强度焦点环（仅 12%，不抢内容） */
   border-color: color-mix(in srgb, var(--primary) 50%, var(--border));
-  /* box-shadow: 0 0 0 1px color-mix(in srgb, var(--primary) 10%, transparent); */
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 12%, transparent);
 }
 .composer--busy {
   border-color: var(--border);

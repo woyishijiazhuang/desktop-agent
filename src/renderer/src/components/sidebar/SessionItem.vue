@@ -262,12 +262,15 @@ function formatTime(): string {
   flex-shrink: 0;
 }
 .session-item__menu {
+  width: 24px;
+  height: 24px;
   opacity: 0;
   flex-shrink: 0;
-  transition: opacity 0.1s ease;
+  transition: opacity var(--dur-fast) var(--ease-standard);
 }
 .session-item:hover .session-item__menu,
-.session-item--active .session-item__menu {
+.session-item--active .session-item__menu,
+.session-item:focus-within .session-item__menu {
   opacity: 1;
 }
 </style>

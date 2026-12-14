@@ -16,7 +16,7 @@
   /* 文字层级 */
   --text-1: #18181b;
   --text-2: #52525b;
-  --text-3: #a1a1aa;
+  --text-3: #71717a;
 
   /* 主题色：紫罗兰（Naive UI themeOverrides.primaryColor 对齐） */
   --primary: #7c3aed;
@@ -124,7 +124,7 @@
 
   --text-1: #f4f4f5;
   --text-2: #a1a1aa;
-  --text-3: #71717a;
+  --text-3: #a1a1aa;
 
   --primary: #a78bfa;
   --primary-hover: #c4b5fd;

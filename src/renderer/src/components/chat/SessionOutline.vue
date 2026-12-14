@@ -394,6 +394,7 @@ onBeforeUnmount(() => {
 .outline__strip {
   position: relative;
   width: 18px;
+  font-size: var(--text-sm);
   /* 提问数超过刻度列容量时（约 44 条以上）宁可裁掉尾部，也不能让刻度溢到正文上 */
   overflow: hidden;
   padding: 0;

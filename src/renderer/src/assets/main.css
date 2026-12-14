@@ -24,6 +24,14 @@ code {
   font-size: 85%;
 }
 
+/* Markdown / 工具结果代码块：12px 偏小，统一到 13px/1.65，和 --font-mono 对齐 */
+.markstream-vue pre,
+.markstream-vue pre code {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 1.65;
+}
+
 #app {
   height: 100vh;
   width: 100vw;
