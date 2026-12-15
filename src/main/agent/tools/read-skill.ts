@@ -1,4 +1,4 @@
-import { Type } from '@earendil-works/pi-ai'
+import { Type } from 'typebox'
 import type { AgentTool } from '@earendil-works/pi-agent-core'
 import { listInstalledSkills, listSkillFiles, readSkillFile } from '../skills/skills-store'
 import { skillRuntimeNote } from '../runtime/runtime-hint'

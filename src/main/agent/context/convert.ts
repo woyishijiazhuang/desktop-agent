@@ -176,6 +176,17 @@ export async function persistMessageImages(
   return { ...msg, content: blocks }
 }
 
+/**
+ * 过滤系统消息，只保留用户可见的对话消息。
+ *
+ * pi-agent-core 1.x 起把系统提示与工具声明作为首条 `system` 消息放进
+ * `agent.state.messages`（仅用于模型请求），推送渲染层 / 回填 UI 时需剔除，
+ * 否则会被当成普通聊天消息展示。
+ */
+export function stripSystemMessages(messages: AgentMessage[]): AgentMessage[] {
+  return messages.filter((m) => (m as { role?: string }).role !== 'system')
+}
+
 /** 图片引用的占位文本：保留路径，模型可用 read_file 重看。 */
 function imagePlaceholder(ref: string): string {
   const abs = attachmentAbsPath(fileRefToKey(ref))

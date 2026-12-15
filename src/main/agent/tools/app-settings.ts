@@ -1,4 +1,4 @@
-import { Type } from '@earendil-works/pi-ai'
+import { Type } from 'typebox'
 import type { AgentTool } from '@earendil-works/pi-agent-core'
 import { SETTING_KEYS, type SettingKey } from '@shared/setting-keys'
 import { db } from '../../database'
