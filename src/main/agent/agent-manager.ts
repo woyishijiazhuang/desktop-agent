@@ -3,7 +3,7 @@ import type { AgentMessage } from '@earendil-works/pi-agent-core'
 import type { Model, Api, AssistantMessage } from '@earendil-works/pi-ai'
 import { rendererClient } from '../infra/render-client'
 import { db } from '../database'
-import { toCreateMessageParams, rowsToAgentMessages } from './context/convert'
+import { toCreateMessageParams, rowsToAgentMessages, stripSystemMessages } from './context/convert'
 import { buildTools } from './tools'
 import { resolveShell } from './runtime/bash-session'
 import { getDecryptedApiKey, ensureAllModelConfigsRegistered, resolveAssistantCost } from './model'
@@ -292,14 +292,14 @@ export class AgentManager {
     // 先把清理后的 transcript 同步给 renderer，避免残留的旧错误 assistant 气泡
     rendererClient.agentEvent.onEvent({
       sessionId,
-      event: { type: 'agent_end', messages: agent.state.messages }
+      event: { type: 'agent_end', messages: stripSystemMessages(agent.state.messages) }
     })
     // continue：从末尾消息重跑 assistant 回复，不新增用户消息
     void agent.continue().catch((err) => {
       log.error('continue 重跑失败', { sessionId, error: err })
       rendererClient.agentEvent.onEvent({
         sessionId,
-        event: { type: 'agent_end', messages: agent.state.messages },
+        event: { type: 'agent_end', messages: stripSystemMessages(agent.state.messages) },
         error: err instanceof Error ? err.message : String(err)
       })
     })
@@ -628,7 +628,18 @@ export class AgentManager {
             })
           }
           let out = messages
-          if (headBlocks.length > 0) out = [...headBlocks, ...out]
+          if (headBlocks.length > 0) {
+            // pi-agent-core 1.x 的 messages 以 system 消息（系统提示 + 工具声明）开头，
+            // 压缩摘要必须插在 system 之后，不能插到它前面破坏消息顺序
+            let insertAt = 0
+            while (
+              insertAt < out.length &&
+              (out[insertAt] as { role?: string }).role === 'system'
+            ) {
+              insertAt++
+            }
+            out = [...out.slice(0, insertAt), ...headBlocks, ...out.slice(insertAt)]
+          }
           for (const block of tailBlocks) out = appendContextTail(out, block)
           return out
         } catch (err) {
@@ -882,9 +893,10 @@ export class AgentManager {
               : lruPause !== undefined
                 ? lruPause
                 : err
+        const visibleMessages = stripSystemMessages(agent.state.messages)
         const messages = effectiveError
-          ? agent.state.messages.filter((m) => !isEmptyErrorCarrier(m))
-          : agent.state.messages
+          ? visibleMessages.filter((m) => !isEmptyErrorCarrier(m))
+          : visibleMessages
         event = { ...event, messages }
         // 中止（aborted）是用户主动行为，不弹错误提示；仅真实失败才携带 error。
         // 依据错误载体消息的 stopReason 区分（pi-ai 对中止置 "aborted"，对错误置 "error"）。

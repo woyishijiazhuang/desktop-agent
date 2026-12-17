@@ -1,4 +1,4 @@
-import { Type } from '@earendil-works/pi-ai'
+import { Type } from 'typebox'
 import type { AgentTool } from '@earendil-works/pi-agent-core'
 import { installSkill } from '../skills/skills-store'
 import { invalidateSkillRequirements } from '../skills/skill-runtime'

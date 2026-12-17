@@ -7,7 +7,8 @@ import { db } from '../database'
 import {
   toCreateMessageParams,
   fromMessageRow,
-  persistMessageImages
+  persistMessageImages,
+  stripSystemMessages
 } from '../agent/context/convert'
 import {
   readAttachmentDataUrl,
@@ -376,7 +377,7 @@ export class AgentService extends IpcService {
         const errorMsg = err instanceof Error ? err.message : String(err)
         rendererClient.agentEvent.onEvent({
           sessionId,
-          event: { type: 'agent_end', messages: agent.state.messages },
+          event: { type: 'agent_end', messages: stripSystemMessages(agent.state.messages) },
           error: errorMsg
         })
         // 兜底路径也补一条桌面通知（事件桥未推送 agent_end 时）
